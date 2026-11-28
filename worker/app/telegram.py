@@ -8,11 +8,16 @@ log = logging.getLogger("worker")
 _shared = httpx.Client(timeout=10)
 
 
-def send(bot_token: str, chat_id: str, text: str, http: httpx.Client | None = None, html: bool = False) -> None:
+def send(bot_token: str, chat_id: str, text: str, http: httpx.Client | None = None, html: bool = False,
+         buttons: list[tuple[str, str]] | None = None) -> None:
     client = http or _shared
     body = {"chat_id": chat_id, "text": text}
     if html:
         body["parse_mode"] = "HTML"  # 굵게(<b>)·고정폭 표(<pre>)를 써요
+    if buttons:
+        # 메시지 아래 한 줄에 링크 버튼(누르면 주소가 열려요)
+        body["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u} for t, u in buttons]]}
+        body["disable_web_page_preview"] = True
     res = client.post(f"https://api.telegram.org/bot{bot_token}/sendMessage", json=body)
     res.raise_for_status()
 
@@ -58,16 +63,20 @@ def _lines(block: str, limit: int) -> list[str]:
     return out
 
 
-def deliver(bot_token: str, chat_id: str, text: str, http: httpx.Client | None = None, html: bool = False) -> bool:
+def deliver(bot_token: str, chat_id: str, text: str, http: httpx.Client | None = None, html: bool = False,
+            buttons: list[tuple[str, str]] | None = None) -> bool:
     """보냈으면(또는 보냈을 가능성이 크면) True. 실패해도 예외를 던지지 않아 다음 알림은 계속 갑니다.
 
     요청은 갔는데 답만 늦은 경우(ReadTimeout)는 텔레그램이 이미 받았을 수 있어, 다시 보내면 두 번 가므로 보낸 것으로 칩니다.
-    한도보다 긴 글은 나눠 보내요."""
+    한도보다 긴 글은 나눠 보내요. 버튼은 마지막 조각에만 붙여요."""
     parts = split(text)
     if len(parts) > 1:
-        return all(deliver(bot_token, chat_id, part, http, html) for part in parts)
+        return all(deliver(bot_token, chat_id, part, http, html, buttons if i == len(parts) - 1 else None)
+                   for i, part in enumerate(parts))
     try:
-        if html:
+        if buttons:
+            send(bot_token, chat_id, text, http, html=html, buttons=buttons)
+        elif html:
             send(bot_token, chat_id, text, http, html=True)
         else:
             send(bot_token, chat_id, text, http)
@@ -79,7 +88,7 @@ def deliver(bot_token: str, chat_id: str, text: str, http: httpx.Client | None =
         # 꾸밈(HTML)이 텔레그램에서 거절되면 꾸밈을 빼고 한 번 더 보내요.
         if html and e.response.status_code == 400:
             log.warning("텔레그램이 꾸민 글을 거절해 꾸밈 없이 다시 보냅니다")
-            return deliver(bot_token, chat_id, plain(text), http)
+            return deliver(bot_token, chat_id, plain(text), http, buttons=buttons)
         log.exception("텔레그램 보내기 실패, 다음에 다시 보냅니다")
         return False
     except Exception:

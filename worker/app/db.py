@@ -1682,6 +1682,22 @@ def news_since(conn: psycopg.Connection, ticker: str, since) -> list[str]:
     return [r[0] for r in rows]
 
 
+def held_news_since(conn: psycopg.Connection, since) -> list[tuple[str, str, str, str]]:
+    """내 미국 종목 뉴스 (티커, 제목, 요약, 주소), 최근 것부터. 밤사이 핫이슈 후보로 써요."""
+    rows = conn.execute(
+        """SELECT n.ticker, COALESCE(NULLIF(n.title_ko, ''), n.title), COALESCE(NULLIF(n.summary_ko, ''), n.summary), n.url
+           FROM stock_news n JOIN holdings h ON h.ticker = n.ticker AND h.market = 'US' AND h.quantity > 0
+           WHERE n.published_at >= %s ORDER BY n.published_at DESC LIMIT 30""",
+        (since,),
+    ).fetchall()
+    return [(t, ti, su or "", u) for t, ti, su, u in rows]
+
+
+def kr_held_names(conn: psycopg.Connection) -> list[str]:
+    """국내(일반·ISA) 보유 종목 이름"""
+    return [r[0] for r in conn.execute("SELECT name FROM held_all WHERE market = 'KR' ORDER BY eval_amount DESC").fetchall()]
+
+
 def us_exchange_rate(conn: psycopg.Connection) -> float | None:
     row = conn.execute("SELECT exch_rate FROM us_account_summary WHERE id = 1").fetchone()
     return float(row[0]) if row and row[0] else None

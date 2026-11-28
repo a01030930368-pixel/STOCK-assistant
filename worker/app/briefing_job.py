@@ -6,12 +6,13 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import psycopg
 
-from . import ai, books, briefing, db, links, prices, telegram, terms
+from . import ai, books, briefing, db, hotnews, links, prices, telegram, terms
 from .config import Config
 
 log = logging.getLogger("worker")
 US_NEWS_HOURS = 18  # 아침 8시 기준 전날 오후 2시 이후 뉴스 = 미국 장 전후
 US_DAY_KEY = "briefing_us_day"  # 아침 브리핑에 마지막으로 보낸 미국장 날짜(뉴욕)
+HOT_US_DAY_KEY = "hotnews_us_day"  # 밤사이 핫이슈에 마지막으로 쓴 미국장 날짜(뉴욕)
 
 
 class BriefingJob:
@@ -22,6 +23,9 @@ class BriefingJob:
         # 아침 브리핑은 그날 한 번만 만들고, 못 보낸 조각부터 10분 뒤에 다시 보내요(매분 다시 만들지 않게).
         self._morning_parts: tuple[object, list[str], int, object, object] | None = None
         self._morning_retry: datetime | None = None
+        # 밤사이 핫이슈도 그날 한 번만 만들어요(AI를 매분 부르지 않게). (날짜, 글, 버튼, 미국장 날짜)
+        self._hot: tuple[date, str, list[tuple[str, str]], str | None] | None = None
+        self._hot_retry: datetime | None = None
 
     def run(self, conn: psycopg.Connection, now: datetime | None = None) -> None:
         now = now or datetime.now(timezone.utc)
@@ -30,7 +34,7 @@ class BriefingJob:
         if not (self.cfg.telegram_bot_token and self.cfg.telegram_chat_id):
             return
         # 하나가 실패해도 나머지 알림은 그대로 보냅니다.
-        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning):
+        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews):
             try:
                 step(conn, now)
             except Exception:
@@ -157,6 +161,65 @@ class BriefingJob:
             db.set_setting(conn, "terms_next", term_at + 1)
         if us_day is not None:
             db.set_setting(conn, US_DAY_KEY, us_day.isoformat())
+
+    def _hotnews(self, conn: psycopg.Connection, now: datetime) -> None:
+        """아침 브리핑을 보낸 뒤 '밤사이 미국 핫이슈 3'을 따로 한 통 보내요. AI 키가 없으면 보내지 않아요.
+        월요일처럼 이미 핫이슈를 보낸 미국장(금요일 장)이면 다시 보내지 않아요."""
+        day = briefing.morning_due(now)
+        if day is None or not self.ask or not db.notice_sent(conn, f"morning:{day.isoformat()}"):
+            return
+        key = f"hotnews:{day.isoformat()}"
+        if db.notice_sent(conn, key) or (self._hot_retry and now < self._hot_retry):
+            return
+        if not self._hot or self._hot[0] != day:
+            # 만들다 실패하면 15분 뒤에 다시 해요.
+            self._hot_retry = now + timedelta(minutes=15)
+            us_day = db.get_setting(conn, US_DAY_KEY)
+            if us_day and db.get_setting(conn, HOT_US_DAY_KEY) == us_day:
+                db.mark_notice(conn, key)
+                return
+            since = now - timedelta(hours=US_NEWS_HOURS)
+            general = []
+            if self.cfg.finnhub_api_key:
+                try:
+                    general = hotnews.finnhub_general(self.cfg.finnhub_api_key, since, self.http)
+                except Exception as e:
+                    log.warning("시장 뉴스 가져오기 실패, 내 종목 뉴스로만 골라요: %s", e)
+            mine = [hotnews.Candidate(ti, su, u, "", t) for t, ti, su, u in db.held_news_since(conn, since)]
+            cands = hotnews.candidates(general, mine)
+            if not cands:
+                log.info("밤사이 핫이슈 후보 뉴스가 없어 건너뜁니다")
+                db.mark_notice(conn, key)
+                return
+            us_held = [(t, n) for t, n, *_ in db.briefing_us(conn)]
+            kr_held = db.kr_held_names(conn)
+            today, picks = hotnews.parse(
+                self.ask(hotnews.SYSTEM, hotnews.prompt(cands, us_held, kr_held), self.key, self.model, self.http, 1500),
+                cands, [t for t, _ in us_held])
+            if not picks:
+                log.info("AI가 핫이슈를 고르지 못해 건너뜁니다")
+                db.mark_notice(conn, key)
+                return
+            moves = {}
+            for sym in hotnews.symbols(picks):
+                try:
+                    bars = prices.yahoo_daily(sym, self.http, span="5d")
+                except Exception as e:
+                    log.warning("%s 밤사이 값 가져오기 실패: %s", sym, e)
+                    continue
+                if len(bars) > 1:
+                    moves[sym] = hotnews.Move(float(bars[-1].close), float(bars[-2].close))
+            text = hotnews.message(today, picks, moves, kr_held)
+            self._hot = (day, text, hotnews.buttons(picks), us_day)
+        _, text, btns, us_day = self._hot
+        if not telegram.deliver(self.cfg.telegram_bot_token, self.cfg.telegram_chat_id, text, self.http, html=True, buttons=btns):
+            self._hot_retry = now + timedelta(minutes=10)
+            return
+        self._hot, self._hot_retry = None, None
+        log.info("밤사이 미국 핫이슈를 보냈습니다")
+        db.mark_notice(conn, key)
+        if us_day:
+            db.set_setting(conn, HOT_US_DAY_KEY, us_day)
 
     def _sent_us_day(self, conn: psycopg.Connection) -> str | None:
         # 못 읽어도 브리핑은 그대로 보내요('밤사이'로).
