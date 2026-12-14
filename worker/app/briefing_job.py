@@ -184,18 +184,16 @@ class BriefingJob:
                 try:
                     general = hotnews.finnhub_general(self.cfg.finnhub_api_key, since, self.http)
                 except Exception as e:
-                    log.warning("시장 뉴스 가져오기 실패, 내 종목 뉴스로만 골라요: %s", e)
+                    log.warning("시장 뉴스 가져오기 실패, 내 종목 뉴스로 채워요: %s", e)
             mine = [hotnews.Candidate(ti, su, u, "", t) for t, ti, su, u in db.held_news_since(conn, since)]
             cands = hotnews.candidates(general, mine)
             if not cands:
                 log.info("밤사이 핫이슈 후보 뉴스가 없어 건너뜁니다")
                 db.mark_notice(conn, key)
                 return
-            us_held = [(t, n) for t, n, *_ in db.briefing_us(conn)]
-            kr_held = db.kr_held_names(conn)
             today, picks = hotnews.parse(
-                self.ask(hotnews.SYSTEM, hotnews.prompt(cands, us_held, kr_held), self.key, self.model, self.http, 1500),
-                cands, [t for t, _ in us_held])
+                self.ask(hotnews.SYSTEM, hotnews.prompt(cands), self.key, self.model, self.http, 1500),
+                cands, [t for t, *_ in db.briefing_us(conn)])
             if not picks:
                 log.info("AI가 핫이슈를 고르지 못해 건너뜁니다")
                 db.mark_notice(conn, key)
@@ -209,7 +207,7 @@ class BriefingJob:
                     continue
                 if len(bars) > 1:
                     moves[sym] = hotnews.Move(float(bars[-1].close), float(bars[-2].close))
-            text = hotnews.message(today, picks, moves, kr_held)
+            text = hotnews.message(today, picks, moves)
             self._hot = (day, text, hotnews.buttons(picks), us_day)
         _, text, btns, us_day = self._hot
         if not telegram.deliver(self.cfg.telegram_bot_token, self.cfg.telegram_chat_id, text, self.http, html=True, buttons=btns):

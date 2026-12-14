@@ -1,12 +1,12 @@
 """밤사이 미국 핫이슈 3: 아침 브리핑 바로 뒤에 따로 가는 텔레그램 한 통.
 
-후보 뉴스 = Finnhub 시장 전체 뉴스 + 내 미국 종목 뉴스(stock_news). AI가 3개를 골라 한국어로 줄이고,
-대표 종목·내 종목·국내 관련주를 붙여요. 퍼센트는 AI가 아니라 야후 종가로 우리가 계산해요.
+후보 뉴스 = Finnhub 시장 전체 뉴스(모자라면 내 미국 종목 뉴스로 채워요). AI가 미국장 전체에서 가장 큰 이슈 3개를
+골라 한국어로 줄여요. 내 종목·국내 관련주를 억지로 잇지 않고, 대표 종목이 내 보유 종목일 때만 ⭐ 표시를 해요. 퍼센트는 AI가 아니라 야후 종가로 우리가 계산해요.
 원문 링크도 AI가 쓴 주소가 아니라 후보 목록에 있던 주소만 써요."""
 import html
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
@@ -36,8 +36,7 @@ class Pick:
     summary: str
     url: str
     symbol: str | None
-    mine: list[str] = field(default_factory=list)  # 내 미국 종목 티커
-    kr: list[str] = field(default_factory=list)  # 국내 관련주 이름
+    held: bool = False  # 대표 종목이 내 보유 종목인가
 
 
 @dataclass(frozen=True)
@@ -55,10 +54,13 @@ def finnhub_general(key: str, since: datetime, http: httpx.Client) -> list[Candi
             for i in items if i.get("headline") and str(i.get("url", "")).startswith("http") and i.get("datetime", 0) >= floor]
 
 
+MIN_GENERAL = 8  # 시장 뉴스가 이보다 적을 때만 내 종목 뉴스로 채워요
+
+
 def candidates(general: list[Candidate], mine: list[Candidate]) -> list[Candidate]:
-    """같은 주소는 한 번만. 내 종목 뉴스를 먼저 넣어 잘리지 않게 해요."""
+    """시장 전체 뉴스가 먼저. 같은 주소는 한 번만."""
     out, seen = [], set()
-    for c in [*mine[:15], *general]:
+    for c in [*general, *(mine if len(general) < MIN_GENERAL else [])]:
         if c.url in seen:
             continue
         seen.add(c.url)
@@ -66,16 +68,15 @@ def candidates(general: list[Candidate], mine: list[Candidate]) -> list[Candidat
     return out[:MAX_CANDIDATES]
 
 
-SYSTEM = """너는 한국 개인 투자자를 위한 미국 증시 편집자야. 밤사이 미국 뉴스 후보에서 오늘 아침 꼭 알아야 할 3개를 골라.
-고르는 기준: 시장 전체나 큰 종목을 움직인 일, 그리고 사용자 보유 종목이나 한국 증시와 이어지는 일. 같은 사건은 하나만.
+SYSTEM = """너는 미국 증시 편집자야. 밤사이 미국 뉴스 후보에서 미국장 전체에서 가장 크게 화제가 된 3개를 골라.
+고르는 기준: 지수·금리·환율을 움직인 일, 시가총액 큰 기업의 큰 소식(실적, 인수, 규제, 신제품), 많은 매체가 다룬 일 순서.
+누구의 보유 종목과 이어지는지는 따지지 마. 작은 회사 소식, 광고성 기사, 같은 사건 중복은 빼.
 JSON으로만 답해. 형식:
-{"today":"오늘 한 줄(20자 안쪽, 예: 반도체는 좋고, 금리는 부담)","items":[{"n":후보번호,"title":"한국어 제목(25자 안쪽)","summary":"한 줄 설명(35자 안쪽, 숫자 위주)","symbol":"가장 크게 관련된 미국 티커 하나(예: NVDA) 또는 ^TNX ^IXIC ^GSPC ^SOX ^VIX CL=F GC=F BTC-USD DX-Y.NYB 중 하나, 없으면 null","mine":["보유 미국 티커 중 직접 관련된 것만"],"kr":["관련 국내 상장사 이름, 최대 3개"]}]}
-보유 종목에 없는 티커는 mine에 넣지 마. 확실하지 않으면 비워 둬."""
+{"today":"오늘 장을 한 줄로(20자 안쪽, 예: 반도체는 좋고, 금리는 부담)","items":[{"n":후보번호,"title":"한국어 제목(25자 안쪽)","summary":"무슨 일이고 시장이 어떻게 반응했는지 한 줄(40자 안쪽, 숫자 위주)","symbol":"가장 크게 관련된 미국 티커 하나(예: NVDA) 또는 ^TNX ^IXIC ^GSPC ^SOX ^VIX CL=F GC=F BTC-USD DX-Y.NYB 중 하나, 없으면 null"}]}"""
 
 
-def prompt(cands: list[Candidate], us_held: list[tuple[str, str]], kr_held: list[str]) -> str:
-    lines = [f"보유 미국 종목: {', '.join(f'{t}({n})' for t, n in us_held) or '없음'}",
-             f"보유 국내 종목: {', '.join(kr_held) or '없음'}", "", "뉴스 후보:"]
+def prompt(cands: list[Candidate]) -> str:
+    lines = ["뉴스 후보:"]
     for i, c in enumerate(cands, 1):
         tag = f"[{c.ticker}] " if c.ticker else ""
         lines.append(f"{i}. {tag}{c.title}" + (f" — {c.summary[:160]}" if c.summary else ""))
@@ -106,14 +107,8 @@ def parse(text: str, cands: list[Candidate], us_tickers: list[str]) -> tuple[str
         c = cands[n - 1]
         sym = str(it.get("symbol") or "").strip().upper()
         sym = sym if sym in MACRO or _TICKER.match(sym) else None
-        mine = []
-        for t in it.get("mine") or []:
-            t = str(t).strip().upper()
-            if t in held and t not in mine and t != sym:
-                mine.append(t)
-        kr = [_clip(k, 15) for k in (it.get("kr") or []) if _clip(k, 15)][:3]
         title = _clip(it.get("title"), 40) or c.title[:60]
-        picks.append(Pick(title, _clip(it.get("summary"), 60), c.url, sym, mine[:3], kr))
+        picks.append(Pick(title, _clip(it.get("summary"), 60), c.url, sym, sym in held))
         if len(picks) == 3:
             break
     return _clip(data.get("today"), 30), picks
@@ -122,9 +117,8 @@ def parse(text: str, cands: list[Candidate], us_tickers: list[str]) -> tuple[str
 def symbols(picks: list[Pick]) -> list[str]:
     out = []
     for p in picks:
-        for s in [p.symbol, *p.mine]:
-            if s and s not in out:
-                out.append(s)
+        if p.symbol and p.symbol not in out:
+            out.append(p.symbol)
     return out
 
 
@@ -143,21 +137,16 @@ def move_text(sym: str, mv: Move | None) -> str:
     return f"{e(_label(sym))} {(mv.last / mv.prev - 1) * 100:+.1f}%"
 
 
-def message(today: str, picks: list[Pick], moves: dict[str, Move], kr_held: list[str], repeat: bool = False) -> str:
+def message(today: str, picks: list[Pick], moves: dict[str, Move], repeat: bool = False) -> str:
     """텔레그램 HTML. 원문 링크는 buttons()로 메시지 아래 버튼에 붙여요."""
     e = html.escape
     head = "🔥 <b>지난 미국장 핫이슈 3</b>" if repeat else "🔥 <b>밤사이 미국 핫이슈 3</b>"
     out = [head + (f"\n<b>오늘 한 줄: {e(today)}</b>" if today else "")]
-    held_kr = set(kr_held)
     for i, p in enumerate(picks, 1):
-        lines = [f"<b>{i}. {e(p.title)}</b>" + (f"  {move_text(p.symbol, moves.get(p.symbol))}" if p.symbol else "")]
+        lines = [f"<b>{i}. {e(p.title)}</b>" + (f"  {move_text(p.symbol, moves.get(p.symbol))}" if p.symbol else "")
+                 + ("  ⭐ 내 종목" if p.held else "")]
         if p.summary:
             lines.append(e(p.summary))
-        mine = [move_text(t, moves.get(t)) for t in p.mine] + [e(k) for k in p.kr if k in held_kr]
-        lines.append(f"→ 내 종목: {', '.join(mine) or '없음'}")
-        others = [e(k) for k in p.kr if k not in held_kr]
-        if others:
-            lines.append(f"→ 국내: {', '.join(others)}")
         out.append("\n".join(lines))
     return "\n\n".join(out)
 
