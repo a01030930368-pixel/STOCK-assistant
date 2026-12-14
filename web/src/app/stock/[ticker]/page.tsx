@@ -18,6 +18,9 @@ import type { StatementRow } from "@/lib/statements";
 import BriefPanel, { type Brief } from "./BriefPanel";
 import LivePrice from "./LivePrice";
 import { usdKrw } from "@/lib/fx";
+import { loadBooks } from "@/lib/booksData";
+import { waterStats } from "@/lib/losses";
+import WaterCheck from "@/app/_components/WaterCheck";
 import { combine, prevClose, quoteFrom } from "@/lib/live";
 import { bigMoney, debtRatio, median, operatingMargin, type FinancialRow } from "@/lib/research";
 
@@ -185,6 +188,11 @@ export default async function StockPage({ params, searchParams }: { params: Prom
   const fx = stock.market === "US" ? await usdKrw() : 0;
   const firstQuote = stock.cur === null ? null : quoteFrom(Number(stock.cur), prevClose(candles, today));
   const [studied] = await safe<{ ticker: string }>("SELECT ticker FROM study_notes WHERE ticker = $1", [ticker]);
+  // 평단보다 내려간 보유 종목이면 물타기 전에 지난 물타기 성적을 보여 줘요.
+  const cur = stock.cur === null ? null : Number(stock.cur);
+  const losing = held && cur !== null && cur > 0 && cur < held.avg;
+  const water = losing ? waterStats(await loadBooks().catch(() => [])) : null;
+  const stop = levels.filter((l) => l.kind === "stop").map((l) => l.price).sort((a, b) => b - a)[0] ?? null;
 
   return (
     <>
@@ -202,6 +210,7 @@ export default async function StockPage({ params, searchParams }: { params: Prom
         </form>
       </div>
       <LivePrice ticker={stock.ticker} market={stock.market === "US" ? "US" : "KR"} initial={firstQuote} holding={held} fx={fx} />
+      {water && held && cur !== null && <WaterCheck mode="before" market={stock.market} avg={held.avg} price={cur} stop={stop} s={water} />}
       {showBrief && <BriefPanel ticker={ticker} name={stock.name} market={stock.market} brief={brief ?? null} closeHref={here}
         ai={Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY)} />}
       {/* 평단 대비는 가격 줄에 있어서 요약 줄에서는 빼요 */}

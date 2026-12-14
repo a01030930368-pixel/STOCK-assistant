@@ -1,8 +1,8 @@
 import { usdKrw } from "@/lib/fx";
-import Link from "next/link";
 import { saveLimits, saveSector } from "@/app/actions";
 import { query } from "@/lib/db";
 import { breaches, CASH, weights, type HoldingIn, type Limits, type Part } from "@/lib/weights";
+import PortfolioNav from "@/app/_components/PortfolioNav";
 
 export const dynamic = "force-dynamic";
 
@@ -82,12 +82,7 @@ export default async function WeightsPage() {
     <>
       <div className="board-head">
         <h1>포트폴리오</h1>
-        <nav className="segment" aria-label="포트폴리오 보기">
-          <Link href="/">보유 종목</Link>
-          <Link href="/weights" aria-current="page">비중</Link>
-          <Link href="/daily">달력</Link>
-          <Link href="/crisis">위기 리허설</Link>
-        </nav>
+        <PortfolioNav on="weights" />
       </div>
 
       {holdings.length === 0 ? (

@@ -16,6 +16,7 @@ import { extPct, extWon, liveQuotes, SESSION_LABEL, type ExtQuote } from "@/lib/
 import { splitAll, type FxDay, type FxFill } from "@/lib/fxsplit";
 import CrisisCard from "./_components/CrisisCard";
 import { loadCrisis } from "@/lib/crisisData";
+import PortfolioNav from "@/app/_components/PortfolioNav";
 
 export const dynamic = "force-dynamic";
 
@@ -240,12 +241,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
     <>
       <div className="board-head">
         <h1>포트폴리오</h1>
-        <nav className="segment" aria-label="포트폴리오 보기">
-          <Link href="/" aria-current="page">보유 종목</Link>
-          <Link href="/weights">비중</Link>
-          <Link href="/daily">달력</Link>
-          <Link href="/crisis">위기 리허설</Link>
-        </nav>
+        <PortfolioNav on="home" />
         <nav className="segment" aria-label="계좌 범위">
           {tabs.map(([id, label]) => (
             <Link key={id} href={id === "all" ? "/" : `/?m=${id}`} aria-current={id === scope ? "page" : undefined}>{label}</Link>

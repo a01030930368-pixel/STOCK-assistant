@@ -5,6 +5,7 @@ import { usdKrw } from "@/lib/fx";
 import { loadBooks } from "@/lib/booksData";
 import { cellColor, dailyChanges, monthCells, monthOf, monthSummary, shiftMonth, shortWon, validDay, validMonth, type AssetRow } from "@/lib/daily";
 import { realized as isaRealized } from "@/lib/isa";
+import PortfolioNav from "@/app/_components/PortfolioNav";
 
 export const dynamic = "force-dynamic";
 
@@ -72,12 +73,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
     <>
       <div className="board-head">
         <h1>포트폴리오</h1>
-        <nav className="segment" aria-label="포트폴리오 보기">
-          <Link href="/">보유 종목</Link>
-          <Link href="/weights">비중</Link>
-          <Link href="/daily" aria-current="page">달력</Link>
-          <Link href="/crisis">위기 리허설</Link>
-        </nav>
+        <PortfolioNav on="daily" />
       </div>
 
       <div className="daily">
