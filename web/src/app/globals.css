@@ -1677,3 +1677,12 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .water-dot { width: 14px; height: 14px; border-radius: 50%; }
 .water-dot.up { background: var(--up); } .water-dot.down { background: var(--down); }
 .water-badge { margin-left: 4px; }
+
+/* 수익 달력: 추정한 날, 보유 종목 그날 등락 */
+.cal7-est { position: absolute; right: 6px; top: 6px; font-size: 0.6rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 3px; }
+.daily-held-sum { margin: 4px 0 6px; }
+.daily-held { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 0.84rem; }
+.daily-held li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+.daily-held li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daily-held .num { font-family: var(--mono); text-align: right; }
+@media (max-width: 760px) { .cal7-est { font-size: 0.52rem; right: 3px; top: 3px; padding: 0 2px; } }

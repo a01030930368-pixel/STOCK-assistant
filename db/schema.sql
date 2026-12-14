@@ -377,8 +377,9 @@ CREATE INDEX book_notes_stock ON book_notes (market, ticker, day);
 
 -- 날마다 내 돈 전체(원화 환산). 주간 성적표에서 지난주와 비교할 때 써요.
 CREATE TABLE asset_history (
-  day    DATE PRIMARY KEY,
-  total  NUMERIC(20, 2) NOT NULL
+  day        DATE PRIMARY KEY,
+  total      NUMERIC(20, 2) NOT NULL,
+  estimated  BOOLEAN NOT NULL DEFAULT false  -- 워커가 꺼져 있던 날을 가격 기록으로 채운 값
 );
 
 -- 차트에 그린 지지·저항. 가격 기준이라 분·일·주·월봉 어디서나 보여요. high가 NULL이면 선, 있으면 구간.

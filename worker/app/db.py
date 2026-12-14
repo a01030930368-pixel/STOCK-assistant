@@ -662,6 +662,8 @@ MIGRATIONS = [
       done_at     TIMESTAMPTZ,
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     )""",
+    # 워커가 꺼져 있던 날은 가격 기록으로 채운 추정값이에요(수익 달력에 '추정'으로 보여요).
+    "ALTER TABLE asset_history ADD COLUMN IF NOT EXISTS estimated BOOLEAN NOT NULL DEFAULT false",
 ]
 
 
@@ -1389,8 +1391,38 @@ def record_assets(conn: psycopg.Connection, day) -> None:
     """오늘(한국 날짜) 내 돈 전체(원화 환산)를 적어 둡니다. 하루에 여러 번 불려도 마지막 값이 남아요."""
     total = conn.execute(TOTAL_KRW).fetchone()[0]
     if total and total > 0:
-        conn.execute("INSERT INTO asset_history (day, total) VALUES (%s, %s) ON CONFLICT (day) DO UPDATE SET total = EXCLUDED.total",
-                     (day, total))
+        conn.execute("""INSERT INTO asset_history (day, total) VALUES (%s, %s)
+                        ON CONFLICT (day) DO UPDATE SET total = EXCLUDED.total, estimated = false""", (day, total))
+
+
+def asset_gap_inputs(conn: psycopg.Connection, since):
+    """빈 날 채우기에 쓸 값: (기록 [(날, 총액, 추정인지)], 보유 [(티커, 시장, 수량)], 체결 [(날, 티커, 매수/매도, 수량, 가격, 시장)],
+    종가 {티커: [(날, 종가)]}, 환율 [(날, 환율)], 지금 환율)"""
+    history = [(d, float(t), bool(e)) for d, t, e in conn.execute(
+        "SELECT day, total, estimated FROM asset_history WHERE day >= %s ORDER BY day", (since,)).fetchall()]
+    held = [(t, m, float(q)) for t, m, q in conn.execute(
+        """SELECT ticker, market, quantity FROM holdings WHERE quantity > 0
+           UNION ALL SELECT ticker, 'KR', quantity FROM isa_holdings WHERE quantity > 0""").fetchall()]
+    fills = [(d, t, side, float(q), float(p), m) for d, t, side, q, p, m in conn.execute(
+        """SELECT trade_date, ticker, side, quantity, price, market FROM trade_fills WHERE trade_date >= %s
+           UNION ALL SELECT trade_date, ticker, side, quantity, price, 'KR' FROM isa_fills WHERE trade_date >= %s""", (since, since)).fetchall()]
+    closes: dict[str, list] = {}
+    tickers = sorted({t for t, _, _ in held} | {f[1] for f in fills})
+    for t, d, c in conn.execute(
+            "SELECT ticker, day, close FROM price_history WHERE ticker = ANY(%s) AND day >= %s - 10 ORDER BY ticker, day",
+            (tickers, since)).fetchall():
+        closes.setdefault(t, []).append((d, float(c)))
+    fx = [(d, float(r)) for d, r in conn.execute("SELECT day, rate FROM fx_daily WHERE day >= %s - 10 ORDER BY day", (since,)).fetchall()]
+    now_fx = conn.execute(f"SELECT {USD_KRW}").fetchone()[0]
+    return history, held, fills, closes, fx, float(now_fx or 0)
+
+
+def save_estimated_assets(conn: psycopg.Connection, rows) -> None:
+    for day, total in rows:
+        # 추정한 날은 가격이 더 들어오면 다시 계산해 고쳐요. 실제 기록은 건드리지 않아요.
+        conn.execute("""INSERT INTO asset_history (day, total, estimated) VALUES (%s, %s, true)
+                        ON CONFLICT (day) DO UPDATE SET total = EXCLUDED.total WHERE asset_history.estimated""",
+                     (day, round(total, 2)))
 
 
 def weekly_inputs(conn: psycopg.Connection, start, end):

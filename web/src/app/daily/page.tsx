@@ -10,6 +10,27 @@ import PortfolioNav from "@/app/_components/PortfolioNav";
 export const dynamic = "force-dynamic";
 
 type Params = { m?: string; d?: string };
+type HeldMove = { name: string; market: string; quantity: string; close: string; prev: string | null };
+type Moved = { name: string; us: boolean; pct: number; native: number; krw: number };
+
+// 보유 종목마다 그날 등락과 금액(미국은 달러와 원화), 그리고 전체 합
+function heldMoves(rows: HeldMove[], fx: number): { list: Moved[]; pct: number | null; usd: number; krw: number } {
+  const list: Moved[] = [];
+  let before = 0, usdSum = 0, krw = 0;
+  for (const r of rows) {
+    const q = Number(r.quantity), c = Number(r.close), p = Number(r.prev);
+    if (!(p > 0) || !(q > 0)) continue;
+    const us = r.market === "US";
+    const native = q * (c - p), rate = us ? fx : 1;
+    list.push({ name: r.name, us, pct: (c / p - 1) * 100, native, krw: native * rate });
+    before += q * p * rate;
+    krw += native * rate;
+    if (us) usdSum += native;
+  }
+  list.sort((a, b) => b.krw - a.krw);
+  return { list, pct: before > 0 ? (krw / before) * 100 : null, usd: usdSum, krw };
+}
+const usdSigned = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const WEEK = "일월화수목금토";
 const sp = (v: number | null, digits = 1) => (v === null ? "-" : `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`);
 const cls = (v: number | null) => (v === null || v === 0 ? "" : v > 0 ? "up" : "down");
@@ -26,8 +47,12 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const now = today();
   const picked = validDay(params.d);
   const month = validMonth(params.m) ?? monthOf(picked ?? now);
-  const rows = (await safe<{ day: string; total: string }>("SELECT to_char(day, 'YYYY-MM-DD') AS day, total FROM asset_history ORDER BY day"))
-    .map((r): AssetRow => ({ day: r.day, total: Number(r.total) }));
+  // estimated 칸은 워커 업데이트 뒤에 생겨요. 없으면 예전처럼 읽어요.
+  type Raw = { day: string; total: string; estimated: boolean };
+  const raw = await query<Raw>("SELECT to_char(day, 'YYYY-MM-DD') AS day, total, estimated FROM asset_history ORDER BY day")
+    .catch(() => safe<Raw>("SELECT to_char(day, 'YYYY-MM-DD') AS day, total, false AS estimated FROM asset_history ORDER BY day"));
+  const rows = raw.map((r): AssetRow => ({ day: r.day, total: Number(r.total) }));
+  const estimated = new Set(raw.filter((r) => r.estimated).map((r) => r.day));
   const changes = dailyChanges(rows);
   const sum = monthSummary(rows, changes, month);
 
@@ -54,18 +79,21 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const ch = changes.get(day);
 
   const [movers, fills, events] = await Promise.all([
-    safe<{ name: string; pct: string }>(
-      `SELECT h.name, (p.close / NULLIF((SELECT close FROM price_history q WHERE q.ticker = h.ticker AND q.day < $1 ORDER BY q.day DESC LIMIT 1), 0) - 1) * 100 AS pct
-       FROM (SELECT ticker, name FROM holdings WHERE quantity > 0 UNION SELECT ticker, name FROM isa_holdings WHERE quantity > 0) h
-       JOIN price_history p ON p.ticker = h.ticker AND p.day = $1`, [day]),
+    // 그날 움직인 보유 종목: 국내는 그날 종가, 미국은 한국 날짜 전날(뉴욕) 종가를 그 전 종가와 비교해요.
+    safe<HeldMove>(
+      `SELECT h.name, h.market, h.quantity, p.close, (SELECT close FROM price_history q WHERE q.ticker = h.ticker AND q.day < p.day ORDER BY q.day DESC LIMIT 1) AS prev
+       FROM (SELECT ticker, max(name) AS name, max(market) AS market, sum(quantity) AS quantity FROM (
+               SELECT ticker, name, market, quantity FROM holdings WHERE quantity > 0
+               UNION ALL SELECT ticker, name, 'KR', quantity FROM isa_holdings WHERE quantity > 0) x GROUP BY ticker) h
+       JOIN price_history p ON p.ticker = h.ticker AND p.day = CASE WHEN h.market = 'US' THEN $1::date - 1 ELSE $1::date END`, [day]),
     safe<{ name: string; side: "buy" | "sell"; quantity: string; isa: boolean }>(
       `SELECT COALESCE(NULLIF(name, ''), ticker) AS name, side, sum(quantity) AS quantity, false AS isa FROM trade_fills WHERE trade_date = $1 GROUP BY 1, 2
        UNION ALL SELECT COALESCE(NULLIF(name, ''), ticker), side, sum(quantity), true FROM isa_fills WHERE trade_date = $1 GROUP BY 1, 2
        ORDER BY 1`, [day]),
     safe<{ kind: string; title: string }>("SELECT kind, title FROM calendar_events WHERE day = $1 ORDER BY kind, title", [day]),
   ]);
-  const top = movers.map((m) => ({ name: m.name, pct: Number(m.pct) })).filter((m) => Number.isFinite(m.pct))
-    .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, 3);
+  const [fxRow] = await safe<{ rate: string }>("SELECT rate FROM fx_daily WHERE day <= $1 ORDER BY day DESC LIMIT 1", [day]);
+  const held = heldMoves(movers, Number(fxRow?.rate ?? 0) || rate);
   const closed = closedOn.get(day) ?? [];
   const first = rows[0]?.day;
 
@@ -98,6 +126,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
                 <Link key={d} href={`/daily?m=${month}&d=${d}`} className={`cal7-c${d === day ? " sel" : ""}${future ? " future" : ""}`}
                   style={{ background: cellColor(c?.pct ?? null) }} aria-current={d === day ? "date" : undefined}>
                   <span className="cal7-dn">{Number(d.slice(8))}</span>
+                  {estimated.has(d) && <span className="cal7-est">추정</span>}
                   {c?.pct != null ? (
                     <span className="cal7-v">{sp(c.pct)}</span>
                   ) : r !== undefined ? (
@@ -120,7 +149,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
           {ch?.change != null ? (
             <>
               <div className={`daily-big ${cls(ch.change)}`}>{sp(ch.pct, 2)} · {wonFull(ch.change)}</div>
-              <div className="muted">총자산 {Math.round(ch.total).toLocaleString("ko-KR")}원</div>
+              <div className="muted">총자산 {Math.round(ch.total).toLocaleString("ko-KR")}원{estimated.has(day) ? " · PC가 꺼져 있어 가격 기록으로 추정한 값이에요" : ""}</div>
             </>
           ) : ch ? (
             <div className="muted">첫 기록이라 비교할 전날이 없어요 · 총자산 {Math.round(ch.total).toLocaleString("ko-KR")}원</div>
@@ -129,10 +158,22 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
           )}
           {realized.has(day) && <p>판 것 손익 <b className={cls(realized.get(day)!)}>{wonFull(realized.get(day)!)}</b></p>}
 
-          {top.length > 0 && (
+          {held.list.length > 0 && (
             <>
-              <div className="daily-sec">많이 움직인 종목 <span className="muted">지금 들고 있는 것 중</span></div>
-              <p>{top.map((m, i) => <span key={m.name}>{i > 0 && " · "}{m.name} <span className={cls(m.pct)}>{sp(m.pct)}</span></span>)}</p>
+              <div className="daily-sec">보유 종목 그날 등락 <span className="muted">지금 들고 있는 수량 기준</span></div>
+              <p className="daily-held-sum">
+                전체 <b className={cls(held.pct)}>{sp(held.pct, 2)}</b> · <b className={cls(held.krw)}>{wonFull(held.krw)}</b>
+                {held.list.some((m) => m.us) && <> <span className="muted">(미국 {usdSigned(held.usd)})</span></>}
+              </p>
+              <ul className="daily-held">
+                {held.list.map((m) => (
+                  <li key={m.name}>
+                    <span>{m.name}</span>
+                    <span className={cls(m.pct)}>{sp(m.pct)}</span>
+                    <span className={`num ${cls(m.krw)}`}>{m.us && <span className="muted">{usdSigned(m.native)} · </span>}{wonFull(m.krw)}</span>
+                  </li>
+                ))}
+              </ul>
             </>
           )}
           {(fills.length > 0 || closed.length > 0) && (

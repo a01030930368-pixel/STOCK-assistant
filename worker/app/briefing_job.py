@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import psycopg
 
-from . import ai, books, briefing, db, hotnews, links, prices, telegram, terms
+from . import ai, asset_fill, books, briefing, db, hotnews, links, prices, telegram, terms
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -26,11 +26,21 @@ class BriefingJob:
         # 밤사이 핫이슈도 그날 한 번만 만들어요(AI를 매분 부르지 않게). (날짜, 글, 버튼, 미국장 날짜)
         self._hot: tuple[date, str, list[tuple[str, str]], str | None] | None = None
         self._hot_retry: datetime | None = None
+        self._filled_at: datetime | None = None
 
     def run(self, conn: psycopg.Connection, now: datetime | None = None) -> None:
         now = now or datetime.now(timezone.utc)
         # 주간 성적표에서 지난주와 비교하려고 텔레그램이 없어도 날마다 내 돈 전체를 적어 둡니다.
         db.record_assets(conn, now.astimezone(briefing.KST).date())
+        # PC가 꺼져 있던 날은 가격 기록으로 채워요. 한 시간에 한 번만 보고, 못 채워도 다른 일은 그대로.
+        if self._filled_at is None or now - self._filled_at >= timedelta(hours=1):
+            self._filled_at = now
+            try:
+                n = asset_fill.fill(conn, now.astimezone(briefing.KST).date())
+                if n:
+                    log.info("총자산 기록이 빠진 %d일을 가격 기록으로 채웠어요", n)
+            except Exception as e:
+                log.warning("빠진 날 총자산 채우기 실패: %s", e)
         if not (self.cfg.telegram_bot_token and self.cfg.telegram_chat_id):
             return
         # 하나가 실패해도 나머지 알림은 그대로 보냅니다.
