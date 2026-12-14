@@ -15,39 +15,44 @@ CANDS = [
 ]
 
 
-def test_candidates_dedupes_and_puts_mine_first():
+def test_candidates_market_news_first_and_mine_only_as_fill():
     out = hotnews.candidates(CANDS[:2], [CANDS[2], Candidate("dup", "", "https://ex.com/nvda", "")])
-    assert [c.url for c in out] == ["https://ex.com/mu", "https://ex.com/nvda", "https://ex.com/fed"]
+    assert [c.url for c in out] == ["https://ex.com/nvda", "https://ex.com/fed", "https://ex.com/mu"]
+    many = [Candidate(f"n{i}", "", f"https://ex.com/{i}", "") for i in range(hotnews.MIN_GENERAL)]
+    assert "https://ex.com/mu" not in [c.url for c in hotnews.candidates(many, [CANDS[2]])]
 
 
 def test_parse_keeps_only_safe_values():
     answer = json.dumps({"today": "반도체는 좋고, 금리는 부담", "items": [
-        {"n": 1, "title": "엔비디아 실적 예상 상회", "summary": "데이터센터 매출 +40%", "symbol": "nvda", "mine": ["MU", "AAPL", "NVDA"], "kr": ["SK하이닉스", "한미반도체", "", "삼성전자", "리노공업"]},
+        {"n": 1, "title": "엔비디아 실적 예상 상회", "summary": "데이터센터 매출 +40%", "symbol": "nvda"},
         {"n": 1, "title": "중복", "symbol": "X"},
         {"n": 99, "title": "없는 번호"},
-        {"n": 2, "title": "파월 \"인하 서두르지 않아\"", "summary": "10년물 4.5%", "symbol": "^TNX", "mine": [], "kr": []},
-        {"n": 3, "title": "<b>마이크론</b>", "symbol": "https://evil", "mine": ["mu"]},
+        {"n": 2, "title": "파월 \"인하 서두르지 않아\"", "summary": "10년물 4.5%", "symbol": "^TNX"},
+        {"n": 3, "title": "<b>마이크론</b>", "symbol": "mu"},
     ]})
     today, picks = hotnews.parse("앞말 " + answer, CANDS, ["MU", "IONQ"])
+    bad = hotnews.parse(json.dumps({"items": [{"n": 1, "symbol": "https://evil"}]}), CANDS, [])[1]
+    assert bad[0].symbol is None
     assert today == "반도체는 좋고, 금리는 부담"
     assert [p.url for p in picks] == ["https://ex.com/nvda", "https://ex.com/fed", "https://ex.com/mu"]
-    assert picks[0].symbol == "NVDA" and picks[0].mine == ["MU"] and picks[0].kr == ["SK하이닉스", "한미반도체", "삼성전자"]
+    assert picks[0].symbol == "NVDA" and not picks[0].held
     assert picks[1].symbol == "^TNX"
-    assert picks[2].symbol is None and picks[2].mine == ["MU"]
+    assert picks[2].symbol == "MU" and picks[2].held
 
 
 def test_message_shape():
     picks = [
-        Pick("엔비디아 실적 예상 상회", "데이터센터 매출 +40%", "https://ex.com/nvda", "NVDA", ["MU"], ["SK하이닉스", "한미반도체"]),
-        Pick("파월 \"인하 서두르지 않아\"", "", "https://ex.com/fed", "^TNX", ["IONQ"], []),
-        Pick("테슬라 <유럽> 판매 감소", "3달째", "https://ex.com/tsla", "TSLA", [], ["LG에너지솔루션"]),
+        Pick("엔비디아 실적 예상 상회", "데이터센터 매출 +40%", "https://ex.com/nvda", "NVDA", True),
+        Pick("파월 \"인하 서두르지 않아\"", "", "https://ex.com/fed", "^TNX"),
+        Pick("테슬라 <유럽> 판매 감소", "3달째", "https://ex.com/tsla", "TSLA"),
     ]
-    moves = {"NVDA": Move(106.2, 100.0), "MU": Move(104.1, 100.0), "^TNX": Move(4.50, 4.42), "IONQ": Move(94.7, 100.0)}
-    text = hotnews.message("반도체는 좋고, 금리는 부담", picks, moves, ["SK하이닉스"])
+    moves = {"NVDA": Move(106.2, 100.0), "^TNX": Move(4.50, 4.42)}
+    text = hotnews.message("반도체는 좋고, 금리는 부담", picks, moves)
     assert text.startswith("🔥 <b>밤사이 미국 핫이슈 3</b>\n<b>오늘 한 줄: 반도체는 좋고, 금리는 부담</b>")
-    assert "<b>1. 엔비디아 실적 예상 상회</b>  NVDA +6.2%\n데이터센터 매출 +40%\n→ 내 종목: MU +4.1%, SK하이닉스\n→ 국내: 한미반도체" in text
-    assert "10년물 4.50% (+0.08)\n→ 내 종목: IONQ -5.3%" in text
-    assert "테슬라 &lt;유럽&gt; 판매 감소</b>  TSLA\n3달째\n→ 내 종목: 없음\n→ 국내: LG에너지솔루션" in text
+    assert "<b>1. 엔비디아 실적 예상 상회</b>  NVDA +6.2%  ⭐ 내 종목\n데이터센터 매출 +40%" in text
+    assert "10년물 4.50% (+0.08)\n\n" in text
+    assert text.endswith("테슬라 &lt;유럽&gt; 판매 감소</b>  TSLA\n3달째")
+    assert "→" not in text
     assert hotnews.buttons(picks)[0] == ("원문 1", "https://ex.com/nvda")
 
 
@@ -71,7 +76,6 @@ def _job(monkeypatch, settings, marked, sent):
     monkeypatch.setattr("app.briefing_job.db.set_setting", lambda conn, key, v: settings.__setitem__(key, v))
     monkeypatch.setattr("app.briefing_job.db.held_news_since", lambda conn, since: [("MU", "마이크론 목표가 상향", "", "https://ex.com/mu")])
     monkeypatch.setattr("app.briefing_job.db.briefing_us", lambda conn: [("MU", "마이크론", 1.0, 90.0, 100.0)])
-    monkeypatch.setattr("app.briefing_job.db.kr_held_names", lambda conn: [])
     monkeypatch.setattr("app.briefing_job.telegram.deliver",
                         lambda token, chat, text, http, html=False, buttons=None: sent.append((text, buttons)) or True)
 
@@ -82,7 +86,7 @@ def _job(monkeypatch, settings, marked, sent):
     monkeypatch.setattr("app.briefing_job.prices.yahoo_daily", lambda s, http, span: [Bar(100.0), Bar(104.1)])
     job = BriefingJob(cfg(), None)
     job.ask = lambda system, prompt, key, model, http, n: json.dumps(
-        {"today": "반도체 강세", "items": [{"n": 1, "title": "마이크론 목표가 상향", "summary": "", "symbol": "MU", "mine": [], "kr": []}]})
+        {"today": "반도체 강세", "items": [{"n": 1, "title": "마이크론 목표가 상향", "summary": "", "symbol": "MU"}]})
     return job
 
 

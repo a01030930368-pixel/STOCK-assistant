@@ -1693,11 +1693,6 @@ def held_news_since(conn: psycopg.Connection, since) -> list[tuple[str, str, str
     return [(t, ti, su or "", u) for t, ti, su, u in rows]
 
 
-def kr_held_names(conn: psycopg.Connection) -> list[str]:
-    """국내(일반·ISA) 보유 종목 이름"""
-    return [r[0] for r in conn.execute("SELECT name FROM held_all WHERE market = 'KR' ORDER BY eval_amount DESC").fetchall()]
-
-
 def us_exchange_rate(conn: psycopg.Connection) -> float | None:
     row = conn.execute("SELECT exch_rate FROM us_account_summary WHERE id = 1").fetchone()
     return float(row[0]) if row and row[0] else None
