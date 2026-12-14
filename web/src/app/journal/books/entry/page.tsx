@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { query } from "@/lib/db";
 import { formNumber } from "@/lib/fills";
-import { loadBook } from "@/lib/booksData";
+import { loadBooks } from "@/lib/booksData";
+import { findBook } from "@/lib/books";
+import { prevAvg, waterPages, waterStats } from "@/lib/losses";
+import WaterCheck from "@/app/_components/WaterCheck";
 import Principles from "../../Principles";
 import BuyForm from "../../buy/BuyForm";
 import SellForm from "../../[id]/SellForm";
@@ -48,8 +51,14 @@ async function loadEntry(side: "buy" | "sell", id: number): Promise<Entry | unde
 export default async function EntryPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const bookKey = params.b ?? "";
-  const book = bookKey ? await loadBook(bookKey) : undefined;
+  const books = bookKey ? await loadBooks() : [];
+  const book = bookKey ? findBook(books, bookKey) : undefined;
   const page = book?.pages.find((p) => p.id === params.e);
+  // 평단보다 싸게 더 산 매수면 지난 물타기 성적을 먼저 보여 줘요.
+  const waterAvg = book && page && waterPages(book).has(page.id) ? prevAvg(book, page.id) : null;
+  const water = waterAvg && page
+    ? <WaterCheck mode="after" market={book!.market} avg={waterAvg} price={page.price} s={waterStats(books)} />
+    : null;
   if (bookKey && !page) notFound();
 
   const side = page?.side ?? (params.buy ? "buy" : params.sell ? "sell" : null);
@@ -74,6 +83,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
           <h1>{name} <span className="muted">{day} · {page?.label ?? (side === "buy" ? "매수" : "매도")}</span></h1>
           <Link className="button" href={editHref}>고치기</Link>
         </div>
+        {water}
         {side === "buy" ? <BuyView id={entry.id} market={market} ticker={ticker} /> : <SellView id={entry.id} market={market} ticker={ticker} />}
       </>
     );
@@ -88,6 +98,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
           키움 체결에서 날짜·수량·가격을 채웠어요. {side === "buy" ? "체크리스트만 적으면 돼요." : "이유와 배운 것만 적으면 돼요."}
         </div>
       )}
+      {water}
       <Principles />
       {side === "buy" ? (
         <BuyForm

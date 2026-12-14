@@ -1634,3 +1634,46 @@ text.deep-ref { stroke: none; }
 /* 엔터로 줄바꿈한 글을 그대로 보여 주기 (기업 공부) */
 textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-height: 1.5; }
 .study-rows li, .study-risks li, .th-card, .th-hist-note, .bet-list-why, .bet-list-line, .th-ev-text, .th-review td { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 포트폴리오 보기 줄: 폰에서 다섯 칸이 넘치면 옆으로 밀어 봐요 */
+.portfolio-nav { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.portfolio-nav a { white-space: nowrap; flex: none; }
+@media (max-width: 720px) { .portfolio-nav a { padding: 6px 11px; } }
+
+/* 손실 원인 */
+.loss-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: -6px 0 14px; }
+.loss-head p { margin: 0; }
+.loss-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+.loss-grid > .loss-diag { grid-column: 1 / -1; }
+.loss-headline { font-size: 1.15rem; font-weight: 600; margin: 0 0 4px; }
+.loss-diag .stats { margin-top: 12px; }
+.loss-diag .stat-value a { color: inherit; }
+.loss-bars { display: grid; gap: 4px; }
+.loss-bar-item summary { list-style: none; cursor: pointer; }
+.loss-bar-item summary::-webkit-details-marker { display: none; }
+.loss-bar-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; }
+.loss-bar-label { font-size: 0.84rem; color: var(--sub); }
+.loss-bar-track { height: 10px; }
+.loss-bar { display: block; height: 10px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--down); }
+.loss-bar-val { font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.loss-bar-item[open] summary .loss-bar-label::after { content: " ▾"; color: var(--muted); }
+.loss-sales { list-style: none; margin: 4px 0 8px; padding: 0 0 0 10px; display: grid; gap: 3px; font-size: 0.85rem; }
+.loss-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.loss-table th, .loss-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.loss-table th:first-child, .loss-table td:first-child { text-align: left; }
+.loss-table th { color: var(--muted); font-weight: 500; }
+.loss-map { display: flex; flex-wrap: wrap; gap: 4px; }
+.loss-block { flex: 1 1 110px; min-height: 76px; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--down); background: var(--surface-2); color: var(--fg); font-size: 0.85rem; }
+.loss-block:hover { text-decoration: none; filter: brightness(1.1); }
+.loss-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: auto; }
+.loss-causes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+@media (max-width: 720px) { .loss-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* 물타기 점검 */
+.water-check { margin: 0 0 14px; }
+.water-check.water-after { border-color: var(--warn); }
+.water-check p { margin: 0 0 6px; }
+.water-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 8px; }
+.water-dot { width: 14px; height: 14px; border-radius: 50%; }
+.water-dot.up { background: var(--up); } .water-dot.down { background: var(--down); }
+.water-badge { margin-left: 4px; }

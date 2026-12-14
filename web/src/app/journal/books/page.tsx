@@ -3,6 +3,7 @@ import { deleteBookNote, saveBookNote, saveReview } from "@/app/actions";
 import { BOOK_SORTS, findBook, isBookSort, noteRange, notesOf, onShelf, shortDay, sortBooks, timeline, type Book, type BookNote, type Page, type Shelf } from "@/lib/books";
 import { buyPlans, loadBookNotes, loadBooks, loadBookSort, loadEdits, loadReviews, saveBookSort, type Review } from "@/lib/booksData";
 import { signClass, today, usd, won } from "@/lib/format";
+import { waterPages } from "@/lib/losses";
 import JournalTabs from "../JournalTabs";
 
 export const dynamic = "force-dynamic";
@@ -92,6 +93,7 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
 }) {
   const entryHref = (p: Page) => `/journal/books/entry?${new URLSearchParams({ b: b.key, e: p.id })}`;
   const first = b.pages.find((p) => p.side === "buy");
+  const water = waterPages(b);
   return (
     <div className="panel book-page">
       <p className="phone-only"><Link href={back}>← 책장으로</Link></p>
@@ -128,7 +130,7 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
             <span className={`tl-dot ${p.side === "buy" ? "buy" : "sell"}`} />
             <span className="tl-row">
               <b>{shortDay(p.day, day)}</b>
-              <span className={p.side === "buy" ? "up" : "down"}>{p.label}</span>
+              <span className={p.side === "buy" ? "up" : "down"}>{p.label}{water.has(p.id) && <span className="chip water-badge">💧 물타기</span>}</span>
               <span className="num">{qty(p.quantity)}주 · {money(b, p.price)}</span>
               {p.pnl !== null && <span className={`num ${signClass(p.pnl)}`}>{signed(b, p.pnl)}</span>}
               <span className="muted tl-held">남은 {qty(p.held)}주</span>

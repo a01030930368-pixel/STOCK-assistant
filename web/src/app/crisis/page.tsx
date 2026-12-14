@@ -2,6 +2,7 @@ import Link from "next/link";
 import { isWindow, manwon, pct, replay, scenarioOf, SCENARIOS, shock, WINDOWS, type Replay, type ShockResult } from "@/lib/crisis";
 import { crisisPrinciples, loadCrisis, loadCrisisSeries } from "@/lib/crisisData";
 import { usd, won } from "@/lib/format";
+import PortfolioNav from "@/app/_components/PortfolioNav";
 
 export const dynamic = "force-dynamic";
 
@@ -10,16 +11,11 @@ const price = (v: number, us: boolean) => (us ? usd(v) : `${won(Math.round(v))}`
 const cls = (v: number) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const dot = (d: string) => d.replaceAll("-", ".");
 
-function PortfolioNav() {
+function Head() {
   return (
     <div className="board-head">
       <h1>포트폴리오</h1>
-      <nav className="segment" aria-label="포트폴리오 보기">
-        <Link href="/">보유 종목</Link>
-        <Link href="/weights">비중</Link>
-        <Link href="/daily">달력</Link>
-        <Link href="/crisis" aria-current="page">위기 리허설</Link>
-      </nav>
+      <PortfolioNav on="crisis" />
     </div>
   );
 }
@@ -209,7 +205,7 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
   }
   return (
     <>
-      <PortfolioNav />
+      <Head />
       <div className="crisis">
         <aside><ScenarioList on={sc.id} /></aside>
         <div className="crisis-main">

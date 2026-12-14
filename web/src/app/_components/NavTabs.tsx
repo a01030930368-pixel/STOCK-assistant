@@ -13,7 +13,7 @@ const ICON = {
 };
 
 const TABS = [
-  { href: "/", label: "포트폴리오", icon: ICON.home, match: (p: string) => p === "/" || p.startsWith("/stock") || p.startsWith("/weights") },
+  { href: "/", label: "포트폴리오", icon: ICON.home, match: (p: string) => p === "/" || ["/stock", "/weights", "/daily", "/crisis", "/losses"].some((x) => p.startsWith(x)) },
   { href: "/journal", label: "매매일지", icon: ICON.journal, match: (p: string) => p.startsWith("/journal") },
   { href: "/watch", label: "관심종목", icon: ICON.star, match: (p: string) => p.startsWith("/watch") || p.startsWith("/compare") },
   { href: "/chart", label: "차트", icon: ICON.chart, match: (p: string) => p.startsWith("/chart") },
