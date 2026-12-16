@@ -8,7 +8,7 @@ import psycopg
 
 import httpx
 
-from . import alerts, brief, config, db, lab, levels, live, logsafe, macro, shapes, study, telegram
+from . import alerts, brief, config, db, lab, levels, live, logsafe, macro, shapes, study, telegram, uptime
 from .kiwoom import KiwoomClient
 from .research_job import ResearchJob
 from .screener_job import ScreenerJob
@@ -268,6 +268,8 @@ def main() -> None:
             log.exception("DB 준비 실패, 잠시 뒤 다시 시도합니다")
             db_conn.check()
             time.sleep(10)
+    # 꺼졌다 켜졌는지 먼저 봐요(마지막 '살아 있어요' 시각을 덮어쓰기 전에)
+    uptime.start(cfg, Connection(cfg.database_url))
     Bot(cfg).start()
     threading.Thread(target=alert_loop, args=(cfg, kiwoom, isa), name="alerts", daemon=True).start()
     brief.start(cfg, Connection(cfg.database_url))
