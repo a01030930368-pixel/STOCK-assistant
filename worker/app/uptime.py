@@ -2,7 +2,7 @@
 
 워커는 1분마다 '살아 있어요' 시각(worker_heartbeat)을 적어요. 다시 켜졌을 때 마지막 시각과 1시간 넘게 벌어져 있으면
 꺼져 있던 시간과 그동안 못 한 일(아침 브리핑, 주간 성적표, 수익 달력 기록)을 한 통으로 보내요.
-켜진 직후 잔고를 받을 시간을 몇 분 주고, 밤(22시~8시)에 켜졌으면 아침 8시에 보내요.
+켜진 직후 잔고를 받을 시간을 몇 분 준 뒤 바로 보내요(밤이어도).
 화면의 '데이터 신선도'도 이 시각으로 워커가 켜져 있는지 봐요.
 """
 import logging
@@ -23,7 +23,6 @@ PENDING_KEY = "restart_pending"
 BEAT = 60  # 초
 GAP = timedelta(hours=1)  # 이보다 짧게 꺼진 건(업데이트로 잠깐 다시 켜짐 등) 알리지 않아요
 SETTLE = timedelta(minutes=3)  # 켜진 뒤 잔고를 한 번 받을 시간
-HOURS = (8, 22)  # 텔레그램은 이 시간(한국)에만
 FILL_MAX = 20  # 수익 달력은 이만큼 빈 날까지 추정해 채워요(asset_fill과 같음)
 WEEK = "월화수목금토일"
 
@@ -139,7 +138,7 @@ def flush(cfg: Config, conn: psycopg.Connection, now: datetime, started: datetim
     if off is None or on is None:
         conn.execute("DELETE FROM app_settings WHERE key = %s", (PENDING_KEY,))
         return
-    if now - started < SETTLE or not (HOURS[0] <= now.astimezone(KST).hour < HOURS[1]):
+    if now - started < SETTLE:
         return
     if cfg.telegram_bot_token and cfg.telegram_chat_id:
         if not telegram.deliver(cfg.telegram_bot_token, cfg.telegram_chat_id, compose(conn, off, on)):

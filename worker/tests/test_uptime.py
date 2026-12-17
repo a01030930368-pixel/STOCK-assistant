@@ -88,9 +88,8 @@ def test_on_start_and_flush(monkeypatch):
     class Cfg:
         telegram_bot_token = "t"
         telegram_chat_id = "c"
-    # 켜진 지 3분이 안 됐거나, 밤이면 기다려요
+    # 켜진 지 3분이 안 됐으면 기다리고, 그 뒤엔 밤이어도 보내요
     uptime.flush(Cfg, conn, on + timedelta(minutes=1), on)
-    uptime.flush(Cfg, conn, on + timedelta(minutes=10), on)  # 07:10
     assert sent == [] and not conn.deleted
-    uptime.flush(Cfg, conn, k(2026, 12, 14, 8, 0), on)
+    uptime.flush(Cfg, conn, on + timedelta(minutes=4), on)
     assert sent == ["글"] and conn.deleted == [uptime.PENDING_KEY]
