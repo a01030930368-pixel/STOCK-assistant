@@ -42,6 +42,7 @@ def settle(conn: psycopg.Connection, market: str) -> None:
 
 
 ISA_BACKOFF: dict = {"fails": 0, "until": None}
+LOOP_KEY = "alert_loop"  # 잔고·알림 줄이 마지막으로 돈 시각(화면 데이터 신선도)
 
 
 def tick(cfg: config.Config, conn: psycopg.Connection, kiwoom: KiwoomClient | None, kr: bool, us: bool,
@@ -177,6 +178,8 @@ def alert_loop(cfg: config.Config, kiwoom: KiwoomClient | None, isa: KiwoomClien
             if first or kr or us:
                 tick(cfg, db_conn.get(), kiwoom, first or kr, first or us, now, isa)
                 first = False
+            # 화면 맨 위 '잔고 n분 전' 표시용: 이 줄이 살아 있는지와 지금 장중인지(장 밖이면 잔고가 멈춰 있는 게 정상)
+            db.set_setting(db_conn.get(), LOOP_KEY, {"at": datetime.now(timezone.utc).isoformat(), "open": kr or us})
         except Exception:
             log.exception("동기화 실패")
             db_conn.check()
