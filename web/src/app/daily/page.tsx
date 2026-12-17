@@ -6,6 +6,7 @@ import { loadBooks } from "@/lib/booksData";
 import { cellColor, dailyChanges, monthCells, monthOf, monthSummary, shiftMonth, shortWon, validDay, validMonth, type AssetRow } from "@/lib/daily";
 import { realized as isaRealized } from "@/lib/isa";
 import PortfolioNav from "@/app/_components/PortfolioNav";
+import { marketDay, marketMonth, shiftDay, type Closes } from "@/lib/vsMarket";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +79,26 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const day = picked && monthOf(picked) === month ? picked : recorded.at(-1) ?? (monthOf(now) === month ? now : `${month}-01`);
   const ch = changes.get(day);
 
+  // 시장 대비: 코스피·나스닥 일봉(국내·해외 지수 화면이 모아 둔 것)과, 지금 내 주식의 국내·미국 비중
+  const monthEnd = cells.filter((d): d is string => !!d).at(-1)!;
+  const idx = await safe<{ code: string; day: string; close: string }>(
+    `SELECT code, to_char(day, 'YYYY-MM-DD') AS day, close FROM sector_daily
+     WHERE market = 'MK' AND code IN ('KOSPI', 'NASDAQ') AND day BETWEEN $1::date - 14 AND $2::date ORDER BY day`, [`${month}-01`, monthEnd]);
+  const closesOf = (code: string): Closes => idx.filter((r) => r.code === code).map((r) => [r.day, Number(r.close)]);
+  const kospi = closesOf("KOSPI"), nasdaq = closesOf("NASDAQ");
+  const weights = await safe<{ market: string; value: string }>(
+    `SELECT market, sum(eval_amount) AS value FROM (SELECT market, eval_amount FROM holdings
+       UNION ALL SELECT 'KR', eval_amount FROM isa_holdings) x GROUP BY market`);
+  const krValue = Number(weights.find((w) => w.market === "KR")?.value ?? 0);
+  const usValue = Number(weights.find((w) => w.market === "US")?.value ?? 0) * rate;
+  const krWeight = krValue + usValue > 0 ? krValue / (krValue + usValue) : 0.5;
+  const hasIdx = kospi.length > 0 || nasdaq.length > 0;
+  const mkt = (d: string) => (hasIdx ? marketDay(kospi, nasdaq, d, krWeight) : null);
+  const myDays = cells.filter((d): d is string => !!d && changes.get(d)?.pct != null).map((d): [string, number] => [d, changes.get(d)!.pct!]);
+  const mMonth = hasIdx ? marketMonth(kospi, nasdaq, `${month}-01`, monthEnd < now ? monthEnd : now, krWeight, sum.pct, myDays) : null;
+  const mDay = mkt(day);
+  const blendLabel = `국내 ${Math.round(krWeight * 100)}% · 미국 ${Math.round((1 - krWeight) * 100)}%`;
+
   const [movers, fills, events] = await Promise.all([
     // 그날 움직인 보유 종목: 국내는 그날 종가, 미국은 한국 날짜 전날(뉴욕) 종가를 그 전 종가와 비교해요.
     safe<HeldMove>(
@@ -115,6 +136,14 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
             )}
             {sum.change !== null && <span className="muted">오른 날 {sum.ups} · 내린 날 {sum.downs}{sum.from ? ` · ${Number(sum.from.slice(8))}일 기록부터` : ""}</span>}
           </div>
+          {mMonth && (mMonth.kospi !== null || mMonth.nasdaq !== null) && (
+            <div className="vs-month">
+              {mMonth.gap !== null && <span>시장보다 <b className={cls(mMonth.gap)}>{mMonth.gap > 0 ? "+" : ""}{mMonth.gap.toFixed(1)}%p</b></span>}
+              <span className="muted">코스피 <b className={cls(mMonth.kospi)}>{sp(mMonth.kospi)}</b></span>
+              <span className="muted">나스닥 <b className={cls(mMonth.nasdaq)}>{sp(mMonth.nasdaq)}</b></span>
+              {mMonth.days > 0 && <span className="muted">시장 이긴 날 <b>{mMonth.wins}</b> / {mMonth.days}일 <span className="cal7-star-k">★</span></span>}
+            </div>
+          )}
           <div className="cal7" role="grid" aria-label={`${month} 수익 달력`}>
             {[...WEEK].map((w) => <div key={w} className="cal7-wd">{w}</div>)}
             {cells.map((d, i) => {
@@ -122,6 +151,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
               const c = changes.get(d);
               const r = realized.get(d);
               const future = d > now;
+              const m = c?.pct != null ? mkt(d)?.market ?? null : null;
               return (
                 <Link key={d} href={`/daily?m=${month}&d=${d}`} className={`cal7-c${d === day ? " sel" : ""}${future ? " future" : ""}`}
                   style={{ background: cellColor(c?.pct ?? null) }} aria-current={d === day ? "date" : undefined}>
@@ -133,6 +163,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
                     <span className={`cal7-r ${cls(r)}`}>판 것 {shortWon(r)}</span>
                   ) : null}
                   {closedOn.has(d) && <i className="cal7-dot" title="다 판 종목이 있어요" />}
+                  {m !== null && c?.pct != null && c.pct > m && <span className="cal7-star" title={`시장(${sp(m)})보다 잘한 날`}>★</span>}
                 </Link>
               );
             })}
@@ -141,6 +172,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
             내 돈 전체(국내·해외·ISA, 원화 환산)가 전날 기록보다 얼마나 변했는지예요. 빨강은 오름, 파랑은 내림이에요. 입금·출금도 변화에 들어가요.
             {first ? ` 날마다 기록은 ${Number(first.slice(5, 7))}월 ${Number(first.slice(8))}일부터 쌓이고 있어요.` : ""} 그 전 날짜는 판 것 손익만 보여요.
             판 것 손익은 국내·해외·ISA를 합쳤고, 미국 주식은 판 날이 아니라 오늘 환율로 원화로 바꿨어요.
+            {hasIdx && ` ★는 내 등락이 시장보다 좋았던 날이에요(떨어진 날도 덜 떨어졌으면). 시장은 지금 내 주식 비중(${blendLabel})대로 코스피와 나스닥(한국 날짜 하루 전 뉴욕 장)을 섞었어요.`}
           </p>
         </section>
 
@@ -155,6 +187,16 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
             <div className="muted">첫 기록이라 비교할 전날이 없어요 · 총자산 {Math.round(ch.total).toLocaleString("ko-KR")}원</div>
           ) : (
             <div className="muted">이날은 총자산 기록이 없어요.</div>
+          )}
+          {ch?.pct != null && mDay && (mDay.kospi !== null || mDay.nasdaq !== null) && (
+            <div className="vs-day">
+              <span>나 <b className={cls(ch.pct)}>{sp(ch.pct)}</b></span>
+              <span>코스피 <b className={cls(mDay.kospi)}>{mDay.kospi === null ? "휴장" : sp(mDay.kospi)}</b></span>
+              <span>나스닥 <b className={cls(mDay.nasdaq)}>{mDay.nasdaq === null ? "휴장" : sp(mDay.nasdaq)}</b></span>
+              {mDay.market !== null && (
+                <span className="muted vs-gap">→ 내 비중으로 섞은 시장({sp(mDay.market)})보다 <b className={cls(ch.pct - mDay.market)}>{ch.pct - mDay.market > 0 ? "+" : ""}{(ch.pct - mDay.market).toFixed(1)}%p</b></span>
+              )}
+            </div>
           )}
           {realized.has(day) && <p>판 것 손익 <b className={cls(realized.get(day)!)}>{wonFull(realized.get(day)!)}</b></p>}
 
