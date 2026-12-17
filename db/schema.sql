@@ -720,6 +720,7 @@ CREATE TABLE study_reviews (
   items       JSONB NOT NULL DEFAULT '[]',
   memo        TEXT NOT NULL DEFAULT '',
   done_at     TIMESTAMPTZ,
+  ai          JSONB,  -- 실적 뒤 가설 자동 채점(worker/app/grade.py)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

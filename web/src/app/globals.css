@@ -1363,6 +1363,16 @@ p .study-lab, span.study-lab { display: inline; margin-right: 6px; }
 .th-seeds .chip-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-review { border-color: #4a3f28; display: grid; gap: 10px; }
 .th-review-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.gr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.gr-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
+.gr-card.done { opacity: 0.7; }
+.gr-top { display: flex; gap: 8px; align-items: baseline; }
+.gr-top b { font-weight: 600; line-height: 1.4; }
+.gr-chip { flex-shrink: 0; font-size: 0.75rem; font-weight: 700; border: 1px solid currentColor; border-radius: 99px; padding: 0 8px; }
+.gr-wait { color: var(--accent); }
+.gr-ev { margin: 0; padding-left: 16px; color: var(--sub); font-size: 0.85rem; display: grid; gap: 2px; }
+.gr-btns { display: flex; gap: 6px; }
+.gr-btns button { padding: 4px 10px; font-size: 0.8rem; min-height: 28px; }
 .th-review h3, .th-upcoming h3, .th-history h3 { margin: 0; font-size: 0.98rem; }
 .th-table-wrap { overflow-x: auto; }
 .th-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }

@@ -664,6 +664,8 @@ MIGRATIONS = [
     )""",
     # 워커가 꺼져 있던 날은 가격 기록으로 채운 추정값이에요(수익 달력에 '추정'으로 보여요).
     "ALTER TABLE asset_history ADD COLUMN IF NOT EXISTS estimated BOOLEAN NOT NULL DEFAULT false",
+    # 실적 뒤 가설 자동 채점 결과 {at, grades: [{thesis, title, prev, verdict, evidence}]}
+    "ALTER TABLE study_reviews ADD COLUMN IF NOT EXISTS ai JSONB",
 ]
 
 
