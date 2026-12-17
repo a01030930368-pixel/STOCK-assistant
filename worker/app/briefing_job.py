@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import psycopg
 
-from . import ai, asset_fill, books, briefing, db, hotnews, links, prices, telegram, terms
+from . import ai, asset_fill, books, briefing, db, hotnews, links, prep, prices, telegram, terms
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -27,6 +27,7 @@ class BriefingJob:
         self._hot: tuple[date, str, list[tuple[str, str]], str | None] | None = None
         self._hot_retry: datetime | None = None
         self._filled_at: datetime | None = None
+        self._prep: dict[str, str] = {}  # 만든 실적 예습 글(못 보냈을 때 AI를 다시 부르지 않게)
 
     def run(self, conn: psycopg.Connection, now: datetime | None = None) -> None:
         now = now or datetime.now(timezone.utc)
@@ -44,7 +45,7 @@ class BriefingJob:
         if not (self.cfg.telegram_bot_token and self.cfg.telegram_chat_id):
             return
         # 하나가 실패해도 나머지 알림은 그대로 보냅니다.
-        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews):
+        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews, self._earnings_prep):
             try:
                 step(conn, now)
             except Exception:
@@ -52,6 +53,27 @@ class BriefingJob:
 
     def _send(self, text: str) -> bool:
         return telegram.deliver(self.cfg.telegram_bot_token, self.cfg.telegram_chat_id, text, self.http)
+
+    def _earnings_prep(self, conn: psycopg.Connection, now: datetime) -> None:
+        # 실적 3일 전 예습 노트. 알림 시간(8~22시)에 종목마다 한 번.
+        local = now.astimezone(briefing.KST)
+        if not (8 <= local.hour < 22):
+            return
+        today = local.date()
+        for row in prep.due(conn, today):
+            ticker, day = row[0], row[3]
+            key = f"prep:{ticker}:{day.isoformat()}"
+            if db.notice_sent(conn, key):
+                continue
+            if key not in self._prep:
+                self._prep[key] = prep.build(conn, row, today, self.ask, self.key, self.model, self.http)
+            if not self._send(self._prep[key]):
+                continue
+            log.info("%s 실적 예습 노트를 보냈습니다", row[1])
+            db.mark_notice(conn, key)
+            # 예전 '실적 예측 내기 3일 전' 알림은 이 글에 합쳤어요.
+            db.mark_notice(conn, f"bet-pre:{ticker}:{day}")
+            self._prep.pop(key, None)
 
     def _evening(self, conn: psycopg.Connection, now: datetime) -> None:
         day = briefing.evening_due(now)
