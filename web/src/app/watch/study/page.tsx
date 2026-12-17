@@ -227,9 +227,12 @@ async function loadThesis(ticker: string, name: string, market: "KR" | "US", fie
     status: r.status, source: r.source, ai: r.ai, createdAt: r.created_at, decidedAt: r.decided_at, scanned: r.scanned,
     evidence: ev.filter((e) => e.thesis_id === r.id).map((e) => ({ ...e, value: e.value === null ? null : Number(e.value) })),
   }));
-  const reviews = (await safe<{ id: string; period: string; day: string; memo: string; done_at: string | null; items: Review["items"] }>(
-    "SELECT id, period, to_char(day, 'YYYY-MM-DD') AS day, memo, to_char(done_at, 'YYYY-MM-DD') AS done_at, items FROM study_reviews WHERE ticker = $1 ORDER BY period DESC", [ticker],
-  )).map<Review>((r) => ({ id: r.id, period: r.period, day: r.day, memo: r.memo, doneAt: r.done_at, items: r.items ?? [] }));
+  // ai(자동 채점) 칸은 워커 업데이트 뒤에 생겨요. 없으면 예전처럼 읽어요.
+  type RawReview = { id: string; period: string; day: string; memo: string; done_at: string | null; items: Review["items"]; ai: Review["ai"] };
+  const reviewSql = (ai: string) => `SELECT id, period, to_char(day, 'YYYY-MM-DD') AS day, memo, to_char(done_at, 'YYYY-MM-DD') AS done_at, items, ${ai} AS ai
+     FROM study_reviews WHERE ticker = $1 ORDER BY period DESC`;
+  const reviews = (await query<RawReview>(reviewSql("ai"), [ticker]).catch(() => safe<RawReview>(reviewSql("NULL::jsonb"), [ticker])))
+    .map<Review>((r) => ({ id: r.id, period: r.period, day: r.day, memo: r.memo, doneAt: r.done_at, items: r.items ?? [], ai: r.ai ?? null }));
   const pending = reviews.find((r) => !r.doneAt) ?? null;
   const filings = await safe<Filing>(
     "SELECT to_char(day, 'YYYY-MM-DD') AS day, period, title, url, source FROM earnings_filings WHERE ticker = $1 ORDER BY day", [ticker],

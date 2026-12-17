@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { addThesisMemo, askThesisScan, deleteEvidence, deleteThesis, finishReview, saveThesis, setThesisStatus } from "@/app/actions";
 import { money } from "@/lib/statements";
 import {
-  counts, isOpen, meter, METRICS, metricRule, pendingSuggestion, reviewTitle, sortTheses, STATUS_WORD,
-  type HistoryRow, type Review, type ReviewItem, type Seed, type Status, type Thesis, type Upcoming,
+  counts, gradeCards, isOpen, meter, METRICS, metricRule, pendingSuggestion, reviewTitle, sortTheses, STATUS_WORD, VERDICT_WORD, verdictStatus,
+  type GradeCard, type HistoryRow, type Verdict, type Review, type ReviewItem, type Seed, type Status, type Thesis, type Upcoming,
 } from "@/lib/thesis";
 import { actualLine, betLine, resultMarks, type Bet } from "@/lib/bets";
 import BetCard, { type BetData } from "./BetCard";
@@ -34,7 +34,9 @@ export default function ThesisBoard({ data }: { data: ThesisData }) {
 
   return (
     <div className="th-board">
-      {data.review && <ReviewPanel review={data.review} onDone={refresh} />}
+      {data.review && (data.review.ai?.grades.length
+        ? <GradedPanel key={data.review.id} review={data.review} cards={gradeCards(data.review.ai.grades, data.theses)} onDone={refresh} />
+        : <ReviewPanel review={data.review} onDone={refresh} />)}
       <BetCard key={data.bet.period} ticker={data.ticker} market={data.market} data={data.bet} today={data.today} onSaved={refresh} />
 
       <div className="th-sum">
@@ -283,6 +285,72 @@ function ReviewPanel({ review, onDone }: { review: Review & { rows: ReviewItem[]
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); await finishReview({ id: review.id, memo, items: rows }); setBusy(false); onDone(); }}>
           {busy ? "저장 중…" : "점검 끝"}
         </button>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- 실적 뒤 자동 채점(B 카드)
+
+const VERDICT_CLS: Record<Verdict, string> = { right: "th-ok", wrong: "th-no", wait: "gr-wait" };
+const statusVerdict = (s: Status): Verdict => (s === "right" || s === "wrong" ? s : "wait");
+
+function GradedPanel({ review, cards, onDone }: { review: Review; cards: GradeCard[]; onDone: () => void }) {
+  // 처음엔 지금 가설 상태(=AI 판정, 사용자가 카드 밖에서 고쳤으면 그 값)로 보여요
+  const [picks, setPicks] = useState<Record<number, Verdict>>(() => Object.fromEntries(cards.map((c) => [c.thesis, statusVerdict(c.status)])));
+  const [ok, setOk] = useState<Record<number, boolean>>({});
+  const [editing, setEditing] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const finish = async () => {
+    setBusy(true);
+    await finishReview({
+      id: review.id, memo: review.memo,
+      items: cards.map((c) => ({
+        thesis: c.thesis, title: c.title, before: STATUS_WORD[c.prev], now: c.evidence.join(" · ").slice(0, 120),
+        ai: VERDICT_WORD[c.verdict], aiStatus: c.verdict, mine: verdictStatus(picks[c.thesis], c.status),
+      })),
+    });
+    setBusy(false);
+    onDone();
+  };
+  const left = cards.filter((c) => !ok[c.thesis]).length;
+  return (
+    <section className="panel th-review">
+      <div className="th-review-head">
+        <h3>📒 가설 채점 · {reviewTitle(review.period)}</h3>
+        <span className="muted">{fullDot(review.day)} 발표 · AI가 채점해서 맞음·틀림은 가설에 반영해 뒀어요</span>
+      </div>
+      <div className="gr-cards">
+        {cards.map((c) => {
+          const v = picks[c.thesis];
+          return (
+            <div key={c.thesis} className={`gr-card${ok[c.thesis] ? " done" : ""}`}>
+              <div className="gr-top">
+                <span className={`gr-chip ${VERDICT_CLS[v]}`}>{VERDICT_WORD[v]}</span>
+                <b>{c.title}</b>
+              </div>
+              {v !== c.verdict && <div className="muted th-small">AI는 &lsquo;{VERDICT_WORD[c.verdict]}&rsquo;으로 채점했어요 · 내가 고침</div>}
+              <ul className="gr-ev">{c.evidence.map((e) => <li key={e}>{e}</li>)}</ul>
+              {editing === c.thesis ? (
+                <div className="segment th-seg small-seg">
+                  {(["right", "wrong", "wait"] as Verdict[]).map((x) => (
+                    <button key={x} type="button" aria-selected={v === x}
+                      onClick={() => { setPicks({ ...picks, [c.thesis]: x }); setOk({ ...ok, [c.thesis]: true }); setEditing(null); }}>{VERDICT_WORD[x]}</button>
+                  ))}
+                </div>
+              ) : (
+                <div className="gr-btns">
+                  <button type="button" className={ok[c.thesis] ? "" : "secondary"} onClick={() => setOk({ ...ok, [c.thesis]: !ok[c.thesis] })}>{ok[c.thesis] ? "✓ 확인함" : "✓ 맞아요"}</button>
+                  <button type="button" className="secondary" onClick={() => setEditing(c.thesis)}>고칠래요</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="th-row">
+        <span className="muted th-small">{left ? `${left}개 남았어요. 다 안 눌러도 '확인 끝'을 누르면 지금 판정대로 실적 발표 기록에 남아요.` : "다 확인했어요."}</span>
+        <button type="button" disabled={busy} onClick={finish}>{busy ? "저장 중…" : "확인 끝"}</button>
       </div>
     </section>
   );

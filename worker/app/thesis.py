@@ -17,7 +17,7 @@ import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import ai, bets, earnings, estimates, research, telegram
+from . import ai, bets, earnings, estimates, grade, research, telegram
 from .config import Config
 from .market import KST
 from .study import _json, _s
@@ -324,6 +324,7 @@ class ThesisJob:
         self.filed: dict[str, date] = {}  # 오늘 지난 실적 목록을 받아 본 종목
         self.estimated: dict[str, date] = {}  # 오늘 시장 예상치를 받아 본 종목
         self.key, self.model, self.ask = ai.text_asker(cfg)
+        self.graded: dict[str, datetime] = {}  # 채점을 마지막으로 시도한 때(실패하면 한 시간 뒤 다시)
 
     @property
     def user_agent(self) -> str:
@@ -337,7 +338,8 @@ class ThesisJob:
         self.last = now
         today = now.astimezone(KST).date()
         for step in (lambda: self.filings(conn, today), lambda: self.estimates(conn, today), lambda: self.metrics(conn, today), lambda: self.reviews(conn, today, now),
-                     lambda: bets.run_scoring(conn, lambda t: self.numbers(conn, t), today), lambda: self.scan(conn, now), lambda: self.notices(conn, now)):
+                     lambda: bets.run_scoring(conn, lambda t: self.numbers(conn, t), today), lambda: self.grade(conn, today, now),
+                     lambda: self.scan(conn, now), lambda: self.notices(conn, now)):
             try:
                 step()
             except Exception:
@@ -456,7 +458,17 @@ class ThesisJob:
             request_scan(conn, ticker)
             name = conn.execute("SELECT name FROM study_notes WHERE ticker = %s", (ticker,)).fetchone()
             titles = [r[0] for r in conn.execute("SELECT title FROM study_theses WHERE ticker = %s AND status = ANY(%s) ORDER BY id", (ticker, list(OPEN)))]
-            self.queue(conn, f"thesis-review:{rid}", review_text(name[0] if name else ticker, period, titles))
+            # AI가 있으면 숫자가 들어온 뒤 채점 결과(grade.py)를 보내요. 없으면 예전처럼 직접 맞춰 보라고 알려요.
+            if not self.ask:
+                self.queue(conn, f"thesis-review:{rid}", review_text(name[0] if name else ticker, period, titles))
+
+    # ------------------------------------------------------------ 실적 뒤 자동 채점
+
+    def grade(self, conn: psycopg.Connection, today: date, now: datetime) -> None:
+        if not self.ask:
+            return
+        grade.run(conn, today, lambda t: self.numbers(conn, t), self.ask, self.key, self.model, self.http,
+                  lambda key, text: self.queue(conn, key, text), self.graded, now, metric_value, metric_line, prev_year)
 
     # ------------------------------------------------------------ AI 근거 붙이기
 

@@ -108,7 +108,26 @@ export function upcoming(theses: Thesis[], events: { day: string; title: string;
 // ---------------------------------------------------------------- 실적 날 점검
 
 export type ReviewItem = { thesis: number; title: string; before: string; now: string; ai: string; aiStatus: string; mine: Status };
-export type Review = { id: string; period: string; day: string; memo: string; doneAt: string | null; items: ReviewItem[] };
+// 실적 뒤 자동 채점(워커 grade.py): 맞음·틀림은 이미 가설에 반영돼 있어요.
+export type Verdict = "right" | "wrong" | "wait";
+export type Grade = { thesis: number; title: string; prev: Status; verdict: Verdict; evidence: string[] };
+export type Review = { id: string; period: string; day: string; memo: string; doneAt: string | null; items: ReviewItem[]; ai?: { at: string; grades: Grade[] } | null };
+export const VERDICT_WORD: Record<Verdict, string> = { right: "맞음", wrong: "틀림", wait: "아직" };
+
+// 채점 카드: 지금 가설 상태(사용자가 이미 고쳤을 수 있어요)와 함께. 지워진 가설은 빼요.
+export type GradeCard = Grade & { status: Status };
+export function gradeCards(grades: Grade[], theses: Thesis[]): GradeCard[] {
+  const order: Record<Verdict, number> = { right: 0, wrong: 1, wait: 2 };
+  return grades.flatMap((g) => {
+    const t = theses.find((x) => x.id === g.thesis);
+    return t ? [{ ...g, status: t.status }] : [];
+  }).sort((a, b) => order[a.verdict] - order[b.verdict]);
+}
+
+// 카드에서 고른 판정 → 가설 상태. '아직'은 원래 보던 상태로 두고, 처음부터 '아직'이던 걸 다시 고르면 그대로예요.
+export function verdictStatus(v: Verdict, prev: Status): Status {
+  return v === "wait" ? (isOpen(prev) ? prev : "watch") : v;
+}
 
 const prevQuarter = (p: string) => { const y = Number(p.slice(0, 4)), q = Number(p.slice(5)); return q === 1 ? `${y - 1}Q4` : `${y}Q${q - 1}`; };
 const quarterWord = (p: string) => `${p.slice(2, 4)}년 ${p.slice(5)}분기`;
