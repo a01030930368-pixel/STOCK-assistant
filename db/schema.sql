@@ -159,6 +159,16 @@ CREATE TABLE stock_news (
   PRIMARY KEY (ticker, url)
 );
 
+-- 종목 '전문가' 탭: 투자의견 수·목표가·최근 리포트(data)와 AI 찬성 vs 걱정(ai). worker/app/experts.py
+CREATE TABLE analyst_views (
+  ticker      TEXT PRIMARY KEY,
+  market      TEXT NOT NULL,
+  data        JSONB NOT NULL,  -- {source, counts{buy,hold,sell}, target{mean,high,low,n}, rating, reports[...]}
+  ai          JSONB,           -- {good[], worry[], at}
+  sig         TEXT,            -- 리포트가 바뀌었는지 비교용
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE stock_earnings (
   ticker        TEXT NOT NULL,
   period        TEXT NOT NULL,

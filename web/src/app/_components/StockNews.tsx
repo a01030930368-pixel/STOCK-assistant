@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { articleUrl, importantOnly, translatedUrl, TONE_WORD, type NewsAi } from "@/lib/news";
 
 export type StockNewsItem = {
@@ -42,25 +42,28 @@ function NewsCard({ n }: { n: StockNewsItem }) {
   );
 }
 
-// 종목 뉴스: 전체 | 중요(AI가 중요하다고 본 것, 같은 사건은 한 번만).
-export default function StockNews({ items }: { items: StockNewsItem[] }) {
+// 종목 뉴스: 전체 | 중요(AI가 중요하다고 본 것, 같은 사건은 한 번만) | 전문가(증권사 의견).
+export default function StockNews({ items, expert }: { items: StockNewsItem[]; expert: ReactNode }) {
   const important = importantOnly(items);
-  const [tab, setTab] = useState<"all" | "imp">("all");
-  const shown = tab === "imp" ? important : items;
+  const [tab, setTab] = useState<"all" | "imp" | "pro">("all");
+  const shown = tab === "pro" ? [] : tab === "imp" ? important : items;
   return (
     <>
-      <h2>뉴스</h2>
-      {items.length > 0 && (
-        <div className="segment small" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
-            전체 {items.length}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "imp"} onClick={() => setTab("imp")}>
-            중요 {important.length}
-          </button>
-        </div>
-      )}
-      {tab === "imp" && important.length === 0 && (
+      <h2>뉴스 · 전문가 의견</h2>
+      <div className="segment small" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
+          전체 {items.length}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "imp"} onClick={() => setTab("imp")}>
+          중요 {important.length}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "pro"} onClick={() => setTab("pro")}>
+          전문가
+        </button>
+      </div>
+      {tab === "pro" && expert}
+      {tab !== "pro" && items.length === 0 && <p className="muted">아직 뉴스가 없어요. 워커가 1시간마다 가져와요.</p>}
+      {tab === "imp" && items.length > 0 && important.length === 0 && (
         <p className="muted">아직 중요한 뉴스로 골라진 게 없어요. 워커가 1시간마다 새 뉴스를 읽고 골라요.</p>
       )}
       {shown.map((n) => <NewsCard key={n.url} n={n} />)}

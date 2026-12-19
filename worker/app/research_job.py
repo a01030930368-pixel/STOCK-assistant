@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import psycopg
 
-from . import ai, calendar, db, dividends, news_ai, prices, research, statements, translate
+from . import ai, calendar, db, dividends, experts, news_ai, prices, research, statements, translate
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -84,6 +84,8 @@ class ResearchJob:
         self._try("뉴스 진짜 주소 찾기", lambda: news_ai.resolve_urls(conn, self.http))
         key, model, ask = ai.text_asker(self.cfg)
         self._try("뉴스 요약", lambda: news_ai.summarize(conn, self.http, ask, key, model, now))
+        # 전문가 탭(투자의견·목표가·리포트·찬성 vs 걱정): 하루 한 번씩, 한 시간에 몇 종목만
+        self._try("전문가 의견", lambda: experts.refresh(conn, self.http, getattr(self.cfg, "finnhub_api_key", ""), ask, key, model, now))
 
     def _translate(self, conn: psycopg.Connection) -> None:
         # 한글이 든 글(국내 기사)은 원문을 그대로 한국어로 둡니다.

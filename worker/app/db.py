@@ -669,6 +669,10 @@ MIGRATIONS = [
     # 뉴스: Finnhub 중간 주소를 따라간 진짜 기사 주소, AI 3줄 요약·호재/악재·중요 표시
     "ALTER TABLE stock_news ADD COLUMN IF NOT EXISTS real_url TEXT",
     "ALTER TABLE stock_news ADD COLUMN IF NOT EXISTS ai JSONB",
+    # 종목 '전문가' 탭: 투자의견 수·목표가·최근 리포트(data)와 AI 찬성 vs 걱정(ai). worker/app/experts.py
+    """CREATE TABLE IF NOT EXISTS analyst_views (
+         ticker TEXT PRIMARY KEY, market TEXT NOT NULL, data JSONB NOT NULL, ai JSONB, sig TEXT,
+         updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
 ]
 
 
