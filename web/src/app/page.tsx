@@ -17,6 +17,7 @@ import { splitAll, type FxDay, type FxFill } from "@/lib/fxsplit";
 import CrisisCard from "./_components/CrisisCard";
 import { loadCrisis } from "@/lib/crisisData";
 import PortfolioNav from "@/app/_components/PortfolioNav";
+import { articleUrl } from "@/lib/news";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ type Summary = { total_buy: string; total_eval: string; total_pnl: string; total
 type UsSummary = Summary & { exch_rate: string };
 type Cash = { market: "KR" | "US"; deposit: string; d2_deposit: string | null; orderable: string | null; synced_at: Date };
 type AlertRow = { ticker: string; name: string; market: "KR" | "US"; kind: "stop" | "target" | "custom"; direction: "below" | "above"; price: string; cur_price: string };
-type News = { ticker: string; market: "KR" | "US"; url: string; title: string; title_ko: string | null; source: string; published_at: Date };
+type News = { ticker: string; market: "KR" | "US"; url: string; real_url: string | null; title: string; title_ko: string | null; source: string; published_at: Date };
 type Filing = { ticker: string; name: string; title: string; url: string; reported_day: string };
 
 const signed = (v: number, text: string) => (v > 0 ? `+${text}` : text);
@@ -167,16 +168,16 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   );
   const tickers = scope === "ISA" ? isaHoldings.map((h) => h.ticker) : holdings.filter((h) => scope === "all" || h.market === scope).map((h) => h.ticker);
   // 국내·해외 탭에 나눠 보여 주도록 시장마다 최신 8건씩 가져옵니다.
-  const news = await query<News>(
-    `SELECT * FROM (
-       SELECT n.ticker, h.market, n.url, n.title, n.title_ko, n.source, n.published_at,
+  const newsSql = (realUrl: string) => `SELECT * FROM (
+       SELECT n.ticker, h.market, n.url, ${realUrl} AS real_url, n.title, n.title_ko, n.source, n.published_at,
               row_number() OVER (PARTITION BY h.market ORDER BY n.published_at DESC) AS rn
        FROM stock_news n JOIN holdings h ON h.ticker = n.ticker
-     ) t WHERE rn <= 8 ORDER BY published_at DESC`,
-  ).catch(() =>
+     ) t WHERE rn <= 8 ORDER BY published_at DESC`;
+  // 진짜 기사 주소 칸은 워커 업데이트 뒤에 생겨요.
+  const news = await query<News>(newsSql("n.real_url")).catch(() => query<News>(newsSql("NULL"))).catch(() =>
     // 번역 칸이 생기기 전(워커 업데이트 전) DB에서도 화면이 뜨도록 합니다.
     query<News>(
-      `SELECT n.ticker, h.market, n.url, n.title, NULL AS title_ko, n.source, n.published_at
+      `SELECT n.ticker, h.market, n.url, NULL AS real_url, n.title, NULL AS title_ko, n.source, n.published_at
        FROM stock_news n JOIN holdings h ON h.ticker = n.ticker ORDER BY n.published_at DESC LIMIT 16`,
     ).catch(() => []),
   );
@@ -367,7 +368,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
               initial={scope === "US" || (scope === "all" && !news.some((n) => n.market === "KR")) ? "US" : "KR"}
               items={news.map((n) => ({
                 key: n.ticker + n.url, market: n.market, ticker: n.ticker, title: n.title, titleKo: n.title_ko,
-                url: n.url, meta: `${n.source} · ${kst(n.published_at)}`,
+                url: articleUrl(n.url, n.real_url), meta: `${n.source} · ${kst(n.published_at)}`,
               }))}
             />
           </div>

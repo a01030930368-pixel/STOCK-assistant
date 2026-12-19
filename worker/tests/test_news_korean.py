@@ -42,7 +42,7 @@ def test_us_stock_also_gets_korean_articles(monkeypatch):
     monkeypatch.setattr(db, "save_news", lambda conn, items: None)
     monkeypatch.setattr(research, "finnhub_news", lambda t, *a: calls.append(("finnhub", t)) or [])
     monkeypatch.setattr(research, "google_news", lambda t, name, http: calls.append(("google", name)) or [])
-    job = ResearchJob(SimpleNamespace(naver_client_id="", naver_client_secret="", finnhub_api_key="k"), httpx.Client())
+    job = ResearchJob(SimpleNamespace(naver_client_id="", naver_client_secret="", finnhub_api_key="k", gemini_api_key="", anthropic_api_key=""), httpx.Client())
     monkeypatch.setattr(job, "_translate", lambda conn: None)
     job._news(None, datetime(2026, 10, 20, tzinfo=timezone.utc))
     # 한글 이름이 없는 종목은 국내 기사를 찾지 않아요.
