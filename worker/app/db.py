@@ -666,6 +666,9 @@ MIGRATIONS = [
     "ALTER TABLE asset_history ADD COLUMN IF NOT EXISTS estimated BOOLEAN NOT NULL DEFAULT false",
     # 실적 뒤 가설 자동 채점 결과 {at, grades: [{thesis, title, prev, verdict, evidence}]}
     "ALTER TABLE study_reviews ADD COLUMN IF NOT EXISTS ai JSONB",
+    # 뉴스: Finnhub 중간 주소를 따라간 진짜 기사 주소, AI 3줄 요약·호재/악재·중요 표시
+    "ALTER TABLE stock_news ADD COLUMN IF NOT EXISTS real_url TEXT",
+    "ALTER TABLE stock_news ADD COLUMN IF NOT EXISTS ai JSONB",
 ]
 
 

@@ -154,6 +154,8 @@ CREATE TABLE stock_news (
   summary       TEXT NOT NULL DEFAULT '',
   title_ko      TEXT,  -- 한국어 제목(미국 뉴스는 번역, 국내 뉴스는 원문)
   summary_ko    TEXT,  -- 한국어 요약(요약이 없으면 비어 있음)
+  real_url      TEXT,  -- Finnhub 중간 주소를 따라간 진짜 기사 주소(못 찾으면 '')
+  ai            JSONB, -- AI 정리 {points, tone, important, why, dup}(worker/app/news_ai.py)
   PRIMARY KEY (ticker, url)
 );
 

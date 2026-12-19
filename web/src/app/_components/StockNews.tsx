@@ -1,37 +1,69 @@
 "use client";
 import { useState } from "react";
+import { articleUrl, importantOnly, translatedUrl, TONE_WORD, type NewsAi } from "@/lib/news";
 
-export type StockNewsItem = { url: string; title: string; titleKo: string | null; summary: string; summaryKo: string | null; meta: string };
+export type StockNewsItem = {
+  url: string; realUrl: string | null; title: string; titleKo: string | null;
+  summary: string; summaryKo: string | null; meta: string; ai: NewsAi | null;
+};
 
 const HANGUL = /[가-힣]/;
-// 구글 번역 페이지로 기사 전체를 한국어로 엽니다.
-const translatedPage = (url: string) => `https://translate.google.com/translate?sl=auto&tl=ko&u=${encodeURIComponent(url)}`;
 
-// 미국 종목 뉴스는 한국어 제목·요약을 먼저 보여 주고, 누르면 번역된 기사로 엽니다.
-export default function StockNews({ items, us }: { items: StockNewsItem[]; us: boolean }) {
-  const [korean, setKorean] = useState(true);
-  const english = us && items.some((n) => !HANGUL.test(n.title));
+function NewsCard({ n }: { n: StockNewsItem }) {
+  const [open, setOpen] = useState(false);
+  const english = !HANGUL.test(n.title);
+  const real = articleUrl(n.url, n.realUrl);
+  // 영어 기사는 처음부터 한국어로 번역된 기사로 열어요. 원문은 옆 링크로.
+  const href = english ? translatedUrl(real) : real;
+  const title = english ? n.titleKo ?? n.title : n.title;
+  const points = n.ai?.points ?? [];
+  const tone = n.ai ? TONE_WORD[n.ai.tone] : "";
+  const fallback = english ? n.summaryKo ?? n.summary : n.summary;
+  return (
+    <div className="card news-card">
+      <div className="news-top">
+        {tone && <span className={`news-tone ${n.ai?.tone}`}>{tone}</span>}
+        <a href={href} target="_blank" rel="noreferrer">{title}</a>
+      </div>
+      <div className="muted news-meta">
+        {n.meta}
+        {english && <> · <a href={real} target="_blank" rel="noreferrer">원문</a></>}
+      </div>
+      {n.ai?.important && n.ai.why && <div className="news-why">⭐ {n.ai.why}</div>}
+      {points.length > 0 ? (
+        <>
+          <button type="button" className="link-toggle news-more" onClick={() => setOpen(!open)}>
+            {open ? "▴ 요약 접기" : "▾ 한국어 요약"}
+          </button>
+          {open && <ul className="news-points">{points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
+        </>
+      ) : fallback && <div className="muted">{fallback}</div>}
+    </div>
+  );
+}
+
+// 종목 뉴스: 전체 | 중요(AI가 중요하다고 본 것, 같은 사건은 한 번만).
+export default function StockNews({ items }: { items: StockNewsItem[] }) {
+  const important = importantOnly(items);
+  const [tab, setTab] = useState<"all" | "imp">("all");
+  const shown = tab === "imp" ? important : items;
   return (
     <>
-      <h2>
-        뉴스
-        {english && (
-          <button type="button" className="link-toggle" onClick={() => setKorean(!korean)}>
-            {korean ? "원문 보기" : "한국어로 보기"}
+      <h2>뉴스</h2>
+      {items.length > 0 && (
+        <div className="segment small" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
+            전체 {items.length}
           </button>
-        )}
-      </h2>
-      {items.map((n) => {
-        const ko = english && korean && !HANGUL.test(n.title);
-        const summary = ko ? n.summaryKo ?? n.summary : n.summary;
-        return (
-          <div key={n.url} className="card">
-            <a href={ko ? translatedPage(n.url) : n.url} target="_blank" rel="noreferrer">{ko ? n.titleKo ?? n.title : n.title}</a>
-            <div className="muted">{n.meta}</div>
-            {summary && <div className="muted">{summary}</div>}
-          </div>
-        );
-      })}
+          <button type="button" role="tab" aria-selected={tab === "imp"} onClick={() => setTab("imp")}>
+            중요 {important.length}
+          </button>
+        </div>
+      )}
+      {tab === "imp" && important.length === 0 && (
+        <p className="muted">아직 중요한 뉴스로 골라진 게 없어요. 워커가 1시간마다 새 뉴스를 읽고 골라요.</p>
+      )}
+      {shown.map((n) => <NewsCard key={n.url} n={n} />)}
     </>
   );
 }

@@ -6,6 +6,7 @@ import { loadSummaries } from "@/lib/summaryData";
 import SummaryLine from "@/app/_components/SummaryLine";
 import AiNote, { type AiComment } from "@/app/_components/AiNote";
 import StockNews from "@/app/_components/StockNews";
+import type { NewsAi } from "@/lib/news";
 import ChartMemo, { type Candle, type Doodle, type Level, type Mark, type Memo, type MinuteCandle, type Shape, type Trade } from "@/app/_components/ChartMemo";
 import { wallClock } from "@/lib/candles";
 import { dartUrl, kindOf } from "@/lib/disclosures";
@@ -27,7 +28,7 @@ import { bigMoney, debtRatio, median, operatingMargin, type FinancialRow } from 
 export const dynamic = "force-dynamic";
 
 type Stock = { ticker: string; name: string; market: string; position_id: number | null; watched: boolean; cur: string | null };
-type News = { url: string; title: string; title_ko: string | null; source: string; published_at: Date; summary: string; summary_ko: string | null };
+type News = { url: string; title: string; title_ko: string | null; source: string; published_at: Date; summary: string; summary_ko: string | null; real_url: string | null; ai: NewsAi | null };
 type Earnings = { period: string; title: string; url: string; reported_day: string | null; eps_actual: string | null; eps_estimate: string | null };
 type Filing = { rcept_no: string; title: string; kind: string; important: boolean; day: string; seen_at: Date; summary: string | null };
 type Peer = { peer_ticker: string; peer_name: string; peer_market: string };
@@ -77,11 +78,15 @@ export default async function StockPage({ params, searchParams }: { params: Prom
   if (!stock) notFound();
 
   const news = await safe<News>(
-    "SELECT url, title, title_ko, source, published_at, summary, summary_ko FROM stock_news WHERE ticker = $1 ORDER BY published_at DESC LIMIT 15",
+    "SELECT url, title, title_ko, source, published_at, summary, summary_ko, real_url, ai FROM stock_news WHERE ticker = $1 ORDER BY published_at DESC LIMIT 15",
     [ticker],
   ).then((rows) => rows.length ? rows : safe<News>(
+    // 진짜 주소·AI 요약 칸은 워커 업데이트 뒤에 생겨요.
+    "SELECT url, title, title_ko, source, published_at, summary, summary_ko, NULL AS real_url, NULL AS ai FROM stock_news WHERE ticker = $1 ORDER BY published_at DESC LIMIT 15",
+    [ticker],
+  )).then((rows) => rows.length ? rows : safe<News>(
     // 워커 업데이트 전 DB에는 summary_ko가 없어요.
-    "SELECT url, title, NULL AS title_ko, source, published_at, summary, NULL AS summary_ko FROM stock_news WHERE ticker = $1 ORDER BY published_at DESC LIMIT 15",
+    "SELECT url, title, NULL AS title_ko, source, published_at, summary, NULL AS summary_ko, NULL AS real_url, NULL AS ai FROM stock_news WHERE ticker = $1 ORDER BY published_at DESC LIMIT 15",
     [ticker],
   ));
   const earnings = await safe<Earnings>(
@@ -351,8 +356,9 @@ export default async function StockPage({ params, searchParams }: { params: Prom
         </div>
       ))}
 
-      <StockNews us={stock.market === "US"} items={news.map((n) => ({
-        url: n.url, title: n.title, titleKo: n.title_ko, summary: n.summary, summaryKo: n.summary_ko, meta: `${n.source} · ${kst(n.published_at)}`,
+      <StockNews items={news.map((n) => ({
+        url: n.url, realUrl: n.real_url, title: n.title, titleKo: n.title_ko, summary: n.summary, summaryKo: n.summary_ko,
+        meta: `${n.source} · ${kst(n.published_at)}`, ai: n.ai,
       }))} />
       {news.length === 0 && (
         <p className="muted">
