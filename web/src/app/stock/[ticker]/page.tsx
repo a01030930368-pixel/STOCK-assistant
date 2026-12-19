@@ -7,6 +7,8 @@ import SummaryLine from "@/app/_components/SummaryLine";
 import AiNote, { type AiComment } from "@/app/_components/AiNote";
 import StockNews from "@/app/_components/StockNews";
 import type { NewsAi } from "@/lib/news";
+import ExpertView from "@/app/_components/ExpertView";
+import type { ExpertAi, ExpertData } from "@/lib/experts";
 import ChartMemo, { type Candle, type Doodle, type Level, type Mark, type Memo, type MinuteCandle, type Shape, type Trade } from "@/app/_components/ChartMemo";
 import { wallClock } from "@/lib/candles";
 import { dartUrl, kindOf } from "@/lib/disclosures";
@@ -89,6 +91,8 @@ export default async function StockPage({ params, searchParams }: { params: Prom
     "SELECT url, title, NULL AS title_ko, source, published_at, summary, NULL AS summary_ko, NULL AS real_url, NULL AS ai FROM stock_news WHERE ticker = $1 ORDER BY published_at DESC LIMIT 15",
     [ticker],
   ));
+  // 전문가 탭(증권사 의견)은 워커 업데이트 뒤에 생겨요.
+  const [expert] = await safe<{ data: ExpertData; ai: ExpertAi | null }>("SELECT data, ai FROM analyst_views WHERE ticker = $1", [ticker]);
   const earnings = await safe<Earnings>(
     `SELECT period, title, url, to_char(reported_on, 'YYYY-MM-DD') AS reported_day, eps_actual, eps_estimate
      FROM stock_earnings WHERE ticker = $1 ORDER BY reported_on DESC NULLS LAST, period DESC LIMIT 8`,
@@ -359,12 +363,7 @@ export default async function StockPage({ params, searchParams }: { params: Prom
       <StockNews items={news.map((n) => ({
         url: n.url, realUrl: n.real_url, title: n.title, titleKo: n.title_ko, summary: n.summary, summaryKo: n.summary_ko,
         meta: `${n.source} · ${kst(n.published_at)}`, ai: n.ai,
-      }))} />
-      {news.length === 0 && (
-        <p className="muted">
-          아직 없습니다. {stock.market === "KR" ? "워커가 1시간마다 구글 뉴스에서 가져옵니다." : "워커가 1시간마다 구글 뉴스(국내 기사)와 Finnhub(FINNHUB_API_KEY가 있을 때)에서 가져옵니다."}
-        </p>
-      )}
+      }))} expert={<ExpertView data={expert?.data ?? null} ai={expert?.ai ?? null} market={stock.market} cur={stock.cur === null ? null : Number(stock.cur)} />} />
     </>
   );
 }
