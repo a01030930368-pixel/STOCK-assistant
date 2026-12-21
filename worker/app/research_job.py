@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import psycopg
 
-from . import calendar, db, dividends, prices, research, statements, translate
+from . import ai, calendar, db, dividends, news_ai, prices, research, statements, translate
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -80,6 +80,10 @@ class ResearchJob:
                 if not translate.needs_translation(name):
                     self._try(f"{name} 국내 기사", lambda: db.save_news(conn, research.google_news(ticker, name, self.http)))
         self._translate(conn)
+        # 진짜 기사 주소(번역 창에서 열리게)와 한국어 3줄 요약·중요 표시
+        self._try("뉴스 진짜 주소 찾기", lambda: news_ai.resolve_urls(conn, self.http))
+        key, model, ask = ai.text_asker(self.cfg)
+        self._try("뉴스 요약", lambda: news_ai.summarize(conn, self.http, ask, key, model, now))
 
     def _translate(self, conn: psycopg.Connection) -> None:
         # 한글이 든 글(국내 기사)은 원문을 그대로 한국어로 둡니다.

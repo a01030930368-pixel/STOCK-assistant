@@ -1711,3 +1711,13 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .daily-held li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daily-held .num { font-family: var(--mono); text-align: right; }
 @media (max-width: 760px) { .cal7-est { font-size: 0.52rem; right: 3px; top: 3px; padding: 0 2px; } }
+/* 종목 뉴스: 호재/악재 태그, 중요 이유, 한국어 요약 */
+.news-card .news-top { display: flex; align-items: baseline; gap: 6px; }
+.news-tone { flex: none; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; border-radius: 5px; }
+.news-tone.good { color: var(--up); background: var(--up-soft); }
+.news-tone.bad { color: var(--down); background: var(--down-soft); }
+.news-meta a { color: var(--muted); text-decoration: underline; }
+.news-why { margin-top: 4px; font-size: 0.82rem; color: var(--accent); }
+.news-more { margin-top: 6px; }
+.news-points { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55; }
+.news-points li + li { margin-top: 2px; }

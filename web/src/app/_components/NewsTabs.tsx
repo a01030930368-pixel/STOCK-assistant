@@ -1,10 +1,9 @@
 "use client";
 import { useState } from "react";
+import { translatedUrl } from "@/lib/news";
 
 export type NewsItem = { key: string; market: "KR" | "US"; ticker: string; title: string; titleKo: string | null; url: string; meta: string };
 
-// 구글 번역 페이지로 기사 전체를 한국어로 엽니다.
-const translatedPage = (url: string) => `https://translate.google.com/translate?sl=auto&tl=ko&u=${encodeURIComponent(url)}`;
 
 export default function NewsTabs({ items, initial }: { items: NewsItem[]; initial: "KR" | "US" }) {
   const [tab, setTab] = useState(initial);
@@ -36,7 +35,7 @@ export default function NewsTabs({ items, initial }: { items: NewsItem[]; initia
             const ko = tab === "US" && korean && !/[가-힣]/.test(n.title);
             return (
               <li key={n.key}>
-                <a href={ko ? translatedPage(n.url) : n.url} target="_blank" rel="noopener noreferrer">
+                <a href={ko ? translatedUrl(n.url) : n.url} target="_blank" rel="noopener noreferrer">
                   {ko && n.titleKo ? n.titleKo : n.title}
                 </a>
                 <div className="meta">{n.ticker} · {n.meta}</div>
