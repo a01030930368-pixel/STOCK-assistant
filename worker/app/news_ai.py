@@ -22,7 +22,7 @@ BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 REDIRECTORS = ("finnhub.io/api/news",)
 RECENT = timedelta(days=3)  # 이만큼 지난 기사는 요약하지 않아요
 PER_CALL = 8  # 한 번에 AI에게 보내는 기사 수
-TICKERS_PER_RUN = 4  # 한 시간에 요약하는 종목 수(무료 한도)
+TICKERS_PER_RUN = 6  # 한 시간에 요약하는 종목 수(무료 한도)
 BODY_MAX = 1200
 TONES = ("good", "bad", "neutral")
 
@@ -30,8 +30,9 @@ SYSTEM = """너는 한국 개인투자자에게 종목 뉴스를 정리해 주�
 기사마다:
 - points: 한국어 요약 1~3줄. 줄마다 25~45자, 숫자·회사명·날짜는 살린다. 기사에 없는 내용은 쓰지 않는다. 제목만 있으면 1줄만.
 - tone: 이 회사 주가에 "good"(호재) / "bad"(악재) / "neutral".
-- important: 실적·가이던스·대형 계약·M&A·소송·규제·경영진 교체·목표가 대폭 변경처럼 주가를 크게 움직일 만한 뉴스면 true.
-  시황 나열, 홍보성 기사, 주가 등락만 전하는 기사, '살 만한 주식 n선' 같은 글은 false.
+- important: 이 회사 자체의 의미 있는 소식이면 true. 예: 실적·가이던스, 계약·수주·제휴, 신제품·기술 발표, M&A, 소송·규제,
+  경영진 교체, 증권사 투자의견·목표가 변경, 대주주·내부자 대량 매매, 증자·자사주.
+  여러 종목을 나열한 시황 기사, 홍보성 기사, 이유 없이 주가 등락만 전하는 기사, '살 만한 주식 n선' 같은 글은 false.
 - why: important가 true면 이유를 4~10자로(예: "실적 발표", "대형 수주"), 아니면 "".
 - same: 앞 번호 기사와 같은 사건을 다룬 기사면 그 번호, 아니면 0.
 사세요/파세요 같은 권유는 하지 않는다.
@@ -144,16 +145,34 @@ def resolve_urls(conn: psycopg.Connection, http: httpx.Client, limit: int = 30) 
     return done
 
 
+FAIL_WAIT = timedelta(hours=2)  # 요약이 실패한 종목은 잠깐 쉬고 다른 종목 먼저
+_failed: dict[str, datetime] = {}
+
+
+def pick_tickers(conn: psycopg.Connection, now: datetime, limit: int = TICKERS_PER_RUN) -> list[str]:
+    """요약할 종목 차례: 들고 있는 종목 먼저, 그 안에서는 가장 오래 요약 안 한 종목부터.
+    예전엔 '가장 최근 기사' 순이라 국내 기사가 계속 쏟아지는 몇 종목만 매번 뽑히고 나머지는 차례가 안 왔어요."""
+    rows = conn.execute(
+        """SELECT n.ticker FROM stock_news n
+           LEFT JOIN (SELECT ticker, max((ai->>'at')::timestamptz) AS last FROM stock_news
+                      WHERE ai IS NOT NULL AND ai ? 'at' GROUP BY ticker) d ON d.ticker = n.ticker
+           WHERE n.ai IS NULL AND n.published_at > %s
+           GROUP BY n.ticker, d.last
+           ORDER BY n.ticker IN (SELECT ticker FROM holdings UNION SELECT ticker FROM isa_holdings
+                                 UNION SELECT ticker FROM positions WHERE status = 'open') DESC,
+                    d.last ASC NULLS FIRST, max(n.published_at) DESC
+           LIMIT %s""", (now - RECENT, limit * 4)).fetchall()
+    out = [t for (t,) in rows if not (t in _failed and now - _failed[t] < FAIL_WAIT)]
+    return out[:limit]
+
+
 def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now: datetime | None = None) -> int:
     """요약 안 된 최근 기사가 있는 종목부터 몇 종목만. 한 종목은 최신 기사 PER_CALL개를 한 번에 물어요."""
     if not ask:
         return 0
     now = now or datetime.now(timezone.utc)
-    tickers = conn.execute(
-        """SELECT n.ticker, max(n.published_at) FROM stock_news n WHERE n.ai IS NULL AND n.published_at > %s
-           GROUP BY n.ticker ORDER BY 2 DESC LIMIT %s""", (now - RECENT, TICKERS_PER_RUN)).fetchall()
     done = 0
-    for ticker, _ in tickers:
+    for ticker in pick_tickers(conn, now):
         name = (conn.execute(
             """SELECT name FROM (SELECT name FROM holdings WHERE ticker = %s UNION ALL SELECT name FROM watchlist WHERE ticker = %s
                  UNION ALL SELECT name FROM study_notes WHERE ticker = %s UNION ALL SELECT name FROM isa_holdings WHERE ticker = %s) x LIMIT 1""",
@@ -177,7 +196,8 @@ def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now
         try:
             got = parse(ask(SYSTEM, prompt(name, items), key, model, http, 3072), len(items))
         except Exception as e:
-            log.warning("%s 뉴스 요약 실패, 다음 시간에 다시 해요: %s", name, e)
+            log.warning("%s 뉴스 요약 실패, 나중에 다시 해요: %s", name, e)
+            _failed[ticker] = now
             continue
         for n, it in enumerate(items, 1):
             if it.get("old"):
