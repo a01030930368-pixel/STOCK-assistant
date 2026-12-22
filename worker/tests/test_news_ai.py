@@ -53,3 +53,19 @@ def test_prompt_and_parse():
     assert got[3]["same"] == 0  # 자기 자신이나 뒤 번호는 같은 사건으로 안 쳐요
     assert 9 not in got
     assert news_ai.parse("모르겠어요", 3) == {}
+
+
+def test_pick_tickers_rests_failed_ones():
+    from datetime import datetime, timedelta, timezone
+
+    class Conn:
+        def execute(self, sql, params):
+            assert "holdings" in sql and "ASC NULLS FIRST" in sql
+            return type("R", (), {"fetchall": lambda self: [("IONQ",), ("UBER",), ("INTC",)]})()
+
+    now = datetime(2026, 12, 21, 13, tzinfo=timezone.utc)
+    news_ai._failed.clear()
+    news_ai._failed["IONQ"] = now - timedelta(minutes=30)
+    news_ai._failed["UBER"] = now - timedelta(hours=3)
+    assert news_ai.pick_tickers(Conn(), now, limit=2) == ["UBER", "INTC"]
+    news_ai._failed.clear()
