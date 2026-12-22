@@ -6,6 +6,7 @@ import { loadBooks } from "@/lib/booksData";
 import { cellColor, dailyChanges, monthCells, monthOf, monthSummary, shiftMonth, shortWon, validDay, validMonth, type AssetRow } from "@/lib/daily";
 import { realized as isaRealized } from "@/lib/isa";
 import PortfolioNav from "@/app/_components/PortfolioNav";
+import { addCashFlow, deleteCashFlow } from "@/app/actions";
 import { marketDay, marketMonth, shiftDay, type Closes } from "@/lib/vsMarket";
 
 export const dynamic = "force-dynamic";
@@ -54,8 +55,13 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
     .catch(() => safe<Raw>("SELECT to_char(day, 'YYYY-MM-DD') AS day, total, false AS estimated FROM asset_history ORDER BY day"));
   const rows = raw.map((r): AssetRow => ({ day: r.day, total: Number(r.total) }));
   const estimated = new Set(raw.filter((r) => r.estimated).map((r) => r.day));
-  const changes = dailyChanges(rows);
-  const sum = monthSummary(rows, changes, month);
+  // 직접 적은 입금·출금(표는 워커 업데이트 뒤에 생겨요)
+  const flowRows = await safe<{ id: number; day: string; amount: string; memo: string }>(
+    "SELECT id, to_char(day, 'YYYY-MM-DD') AS day, amount, memo FROM cash_flows ORDER BY day, id");
+  const flows = new Map<string, number>();
+  for (const f of flowRows) flows.set(f.day, (flows.get(f.day) ?? 0) + Number(f.amount));
+  const changes = dailyChanges(rows, flows);
+  const sum = monthSummary(rows, changes, month, flows);
 
   // 판 것 손익(원화). 총자산 기록이 없는 옛날 날짜에도 보여 줘요. 달러는 지금 환율로 바꿔요.
   const rate = await usdKrw();
@@ -163,13 +169,14 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
                     <span className={`cal7-r ${cls(r)}`}>판 것 {shortWon(r)}</span>
                   ) : null}
                   {closedOn.has(d) && <i className="cal7-dot" title="다 판 종목이 있어요" />}
+                  {flows.has(d) && <span className="cal7-flow" title={`${flows.get(d)! > 0 ? "입금" : "출금"} ${wonFull(flows.get(d)!)} (손익에서 뺐어요)`}>{flows.get(d)! > 0 ? "입금" : "출금"}</span>}
                   {m !== null && c?.pct != null && c.pct > m && <span className="cal7-star" title={`시장(${sp(m)})보다 잘한 날`}>★</span>}
                 </Link>
               );
             })}
           </div>
           <p className="muted daily-note">
-            내 돈 전체(국내·해외·ISA, 원화 환산)가 전날 기록보다 얼마나 변했는지예요. 빨강은 오름, 파랑은 내림이에요. 입금·출금도 변화에 들어가요.
+            내 돈 전체(국내·해외·ISA, 원화 환산)가 전날 기록보다 얼마나 변했는지예요. 빨강은 오름, 파랑은 내림이에요. 날짜를 누르고 오른쪽 아래에 입금·출금을 적어 두면 그 돈은 손익에서 빼요.
             {first ? ` 날마다 기록은 ${Number(first.slice(5, 7))}월 ${Number(first.slice(8))}일부터 쌓이고 있어요.` : ""} 그 전 날짜는 판 것 손익만 보여요.
             판 것 손익은 국내·해외·ISA를 합쳤고, 미국 주식은 판 날이 아니라 오늘 환율로 원화로 바꿨어요.
             {hasIdx && ` ★는 내 등락이 시장보다 좋았던 날이에요(떨어진 날도 덜 떨어졌으면). 시장은 지금 내 주식 비중(${blendLabel})대로 코스피와 나스닥(한국 날짜 하루 전 뉴욕 장)을 섞었어요.`}
@@ -182,6 +189,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
             <>
               <div className={`daily-big ${cls(ch.change)}`}>{sp(ch.pct, 2)} · {wonFull(ch.change)}</div>
               <div className="muted">총자산 {Math.round(ch.total).toLocaleString("ko-KR")}원{estimated.has(day) ? " · PC가 꺼져 있어 가격 기록으로 추정한 값이에요" : ""}</div>
+              {ch.flow !== 0 && <div className="muted">입출금 {wonFull(ch.flow)}은 손익에서 뺐어요</div>}
             </>
           ) : ch ? (
             <div className="muted">첫 기록이라 비교할 전날이 없어요 · 총자산 {Math.round(ch.total).toLocaleString("ko-KR")}원</div>
@@ -229,6 +237,26 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
               ))}
             </>
           )}
+          <div className="daily-sec">입금 · 출금 <span className="muted">손익이 아닌 돈의 이동</span></div>
+          {flowRows.filter((f) => f.day === day).map((f) => (
+            <form key={f.id} action={deleteCashFlow} className="flow-row">
+              <input type="hidden" name="id" value={f.id} />
+              <span className={Number(f.amount) > 0 ? "up" : "down"}>{Number(f.amount) > 0 ? "입금" : "출금"} {wonFull(Number(f.amount)).replace(/^[+−]/, "")}</span>
+              {f.memo && <span className="muted">{f.memo}</span>}
+              <button type="submit" className="ghost">지우기</button>
+            </form>
+          ))}
+          <form action={addCashFlow} className="flow-form">
+            <input type="hidden" name="day" value={day} />
+            <select name="kind" defaultValue="out" aria-label="입금 또는 출금">
+              <option value="out">출금</option>
+              <option value="in">입금</option>
+            </select>
+            <input name="amount" inputMode="numeric" placeholder="금액 (원)" required aria-label="금액" />
+            <input name="memo" placeholder="메모 (예: 친구 몫)" maxLength={60} aria-label="메모" />
+            <button type="submit">적기</button>
+          </form>
+          <p className="muted flow-note">계좌에서 빼거나 넣은 돈을 적으면, 이 날 손익과 이번 달 합계, 주간 성적표에서 그만큼 빼고 계산해요. 미국 계좌 달러는 원화로 바꿔 적어 주세요.</p>
           {events.length > 0 && (
             <>
               <div className="daily-sec">그날 일정</div>

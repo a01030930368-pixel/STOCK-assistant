@@ -16,6 +16,23 @@ describe("daily calendar", () => {
     expect(c.get("2026-10-22")?.pct).toBe(3);
   });
 
+  it("takes deposits and withdrawals out of the change", () => {
+    // 21일에 300만원 출금(친구 몫): 총액은 줄었지만 손익은 아니에요. 22일에 100만원 입금.
+    const withFlows = [
+      { day: "2026-10-20", total: 10_000_000 },
+      { day: "2026-10-21", total: 7_100_000 },
+      { day: "2026-10-22", total: 8_171_000 },
+    ];
+    const flows = new Map([["2026-10-21", -3_000_000], ["2026-10-22", 1_000_000]]);
+    const c = dailyChanges(withFlows, flows);
+    expect([c.get("2026-10-21")?.change, c.get("2026-10-21")?.pct, c.get("2026-10-21")?.flow]).toEqual([100_000, 1, -3_000_000]);
+    expect([c.get("2026-10-22")?.change, c.get("2026-10-22")?.pct]).toEqual([71_000, 1]);
+    // 기록이 없는 날(주말)에 뺀 돈도 다음 기록 날에 빼요.
+    const gap = [{ day: "2026-10-23", total: 10_000_000 }, { day: "2026-10-26", total: 7_050_000 }];
+    expect(dailyChanges(gap, new Map([["2026-10-24", -3_000_000]])).get("2026-10-26")?.change).toBe(50_000);
+    expect(monthSummary(withFlows, c, "2026-10", flows)).toMatchObject({ change: 171_000, from: "2026-10-20" });
+  });
+
   it("starts the month on Sunday and shifts months across years", () => {
     const cells = monthCells("2026-10");
     expect(cells.slice(0, 5)).toEqual([null, null, null, null, "2026-10-01"]); // 10월 1일은 목요일

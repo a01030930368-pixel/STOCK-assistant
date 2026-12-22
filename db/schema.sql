@@ -394,6 +394,15 @@ CREATE TABLE asset_history (
   estimated  BOOLEAN NOT NULL DEFAULT false  -- 워커가 꺼져 있던 날을 가격 기록으로 채운 값
 );
 
+-- 직접 적은 입금(+)·출금(−). 수익 달력·주간 성적표 손익에서 빼요(예: 친구 몫 떼어 준 돈).
+CREATE TABLE cash_flows (
+  id          SERIAL PRIMARY KEY,
+  day         DATE NOT NULL,
+  amount      NUMERIC(20, 2) NOT NULL,
+  memo        TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- 차트에 그린 지지·저항. 가격 기준이라 분·일·주·월봉 어디서나 보여요. high가 NULL이면 선, 있으면 구간.
 CREATE TABLE chart_levels (
   id          SERIAL PRIMARY KEY,
