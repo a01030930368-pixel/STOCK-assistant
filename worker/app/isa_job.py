@@ -45,6 +45,7 @@ class IsaJob:
             db.set_setting(conn, YEAR_KEY, today.year)
             db.set_setting(conn, "isa_status", {"at": now.isoformat(), "ok": True, "count": len(merged)})
             log.info("ISA 체결 내역 확인: %d건", len(merged))
+            FillsJob(self.kiwoom).cash(conn, today, "isa")
         except Exception as e:
             log.warning("ISA 체결 내역 가져오기 실패: %s", e)
             db.set_setting(conn, "isa_status", {"at": now.isoformat(), "ok": False, "error": str(e)[:200]})

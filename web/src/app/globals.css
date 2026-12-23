@@ -1761,8 +1761,14 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .ex-foot { font-size: 0.78rem; margin-top: 10px; }
 @media (max-width: 720px) { .ex-ai { grid-template-columns: 1fr; } }
 /* 수익 달력 입금·출금 */
-.cal7-flow { position: absolute; left: 26px; top: 8px; font-size: 0.62rem; font-weight: 600; color: var(--accent); line-height: 1; }
-@media (max-width: 760px) { .cal7-flow { font-size: 0.5rem; left: 17px; top: 6px; } }
+.cal7-tags { position: absolute; left: 26px; top: 8px; display: flex; gap: 4px; font-size: 0.62rem; font-weight: 600; line-height: 1; }
+.cal7-tags i { font-style: normal; }
+.cal7-flow { color: var(--accent); }
+.cal7-sell { color: var(--down); }
+@media (max-width: 760px) {
+  .cal7-tags { left: 19px; top: 6px; gap: 2px; font-size: 0.5rem; }
+  .cal7-tags i { display: none; }
+}
 .flow-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.88rem; }
 .flow-row .ghost { margin-left: auto; font-size: 0.78rem; padding: 2px 8px; min-height: 0; }
 .flow-form { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin-top: 6px; }

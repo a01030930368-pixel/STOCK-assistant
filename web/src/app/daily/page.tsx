@@ -56,8 +56,10 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const rows = raw.map((r): AssetRow => ({ day: r.day, total: Number(r.total) }));
   const estimated = new Set(raw.filter((r) => r.estimated).map((r) => r.day));
   // 직접 적은 입금·출금(표는 워커 업데이트 뒤에 생겨요)
-  const flowRows = await safe<{ id: number; day: string; amount: string; memo: string }>(
-    "SELECT id, to_char(day, 'YYYY-MM-DD') AS day, amount, memo FROM cash_flows ORDER BY day, id");
+  type FlowRow = { id: number; day: string; amount: string; memo: string; source: string };
+  const flowRows = await query<FlowRow>(
+    "SELECT id, to_char(day, 'YYYY-MM-DD') AS day, amount, memo, source FROM cash_flows WHERE NOT hidden ORDER BY day, id")
+    .catch(() => safe<FlowRow>("SELECT id, to_char(day, 'YYYY-MM-DD') AS day, amount, memo, 'manual' AS source FROM cash_flows ORDER BY day, id"));
   const flows = new Map<string, number>();
   for (const f of flowRows) flows.set(f.day, (flows.get(f.day) ?? 0) + Number(f.amount));
   const changes = dailyChanges(rows, flows);
@@ -81,6 +83,11 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   for (const [d, v] of isa.byDay) realized.set(d, (realized.get(d) ?? 0) + v);
 
   const cells = monthCells(month);
+  // 판 날 표시(국내·미국·ISA 체결 기록)
+  const sellDays = new Set((await safe<{ day: string }>(
+    `SELECT DISTINCT to_char(trade_date, 'YYYY-MM-DD') AS day FROM (
+       SELECT trade_date FROM trade_fills WHERE side = 'sell' UNION ALL SELECT trade_date FROM isa_fills WHERE side = 'sell') x
+     WHERE to_char(trade_date, 'YYYY-MM') = $1`, [month])).map((r) => r.day));
   const recorded = cells.filter((d): d is string => !!d && (changes.has(d) || realized.has(d)));
   const day = picked && monthOf(picked) === month ? picked : recorded.at(-1) ?? (monthOf(now) === month ? now : `${month}-01`);
   const ch = changes.get(day);
@@ -169,14 +176,19 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
                     <span className={`cal7-r ${cls(r)}`}>판 것 {shortWon(r)}</span>
                   ) : null}
                   {closedOn.has(d) && <i className="cal7-dot" title="다 판 종목이 있어요" />}
-                  {flows.has(d) && <span className="cal7-flow" title={`${flows.get(d)! > 0 ? "입금" : "출금"} ${wonFull(flows.get(d)!)} (손익에서 뺐어요)`}>{flows.get(d)! > 0 ? "입금" : "출금"}</span>}
+                  {(sellDays.has(d) || flows.has(d)) && (
+                    <span className="cal7-tags">
+                      {sellDays.has(d) && <span className="cal7-sell" title="판 날">매<i>도</i></span>}
+                      {flows.has(d) && <span className="cal7-flow" title={`${flows.get(d)! > 0 ? "입금" : "출금"} ${wonFull(flows.get(d)!)} (손익에서 뺐어요)`}>{flows.get(d)! > 0 ? "입" : "출"}<i>금</i></span>}
+                    </span>
+                  )}
                   {m !== null && c?.pct != null && c.pct > m && <span className="cal7-star" title={`시장(${sp(m)})보다 잘한 날`}>★</span>}
                 </Link>
               );
             })}
           </div>
           <p className="muted daily-note">
-            내 돈 전체(국내·해외·ISA, 원화 환산)가 전날 기록보다 얼마나 변했는지예요. 빨강은 오름, 파랑은 내림이에요. 날짜를 누르고 오른쪽 아래에 입금·출금을 적어 두면 그 돈은 손익에서 빼요.
+            내 돈 전체(국내·해외·ISA, 원화 환산)가 전날 기록보다 얼마나 변했는지예요. 빨강은 오름, 파랑은 내림이에요. 계좌로 넣고 뺀 돈(이체 입금·출금)은 키움 기록에서 찾아 손익에서 빼요. '매도'는 판 날, '출금'·'입금'은 돈이 오간 날이에요.
             {first ? ` 날마다 기록은 ${Number(first.slice(5, 7))}월 ${Number(first.slice(8))}일부터 쌓이고 있어요.` : ""} 그 전 날짜는 판 것 손익만 보여요.
             판 것 손익은 국내·해외·ISA를 합쳤고, 미국 주식은 판 날이 아니라 오늘 환율로 원화로 바꿨어요.
             {hasIdx && ` ★는 내 등락이 시장보다 좋았던 날이에요(떨어진 날도 덜 떨어졌으면). 시장은 지금 내 주식 비중(${blendLabel})대로 코스피와 나스닥(한국 날짜 하루 전 뉴욕 장)을 섞었어요.`}
@@ -243,6 +255,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
               <input type="hidden" name="id" value={f.id} />
               <span className={Number(f.amount) > 0 ? "up" : "down"}>{Number(f.amount) > 0 ? "입금" : "출금"} {wonFull(Number(f.amount)).replace(/^[+−]/, "")}</span>
               {f.memo && <span className="muted">{f.memo}</span>}
+              {f.source === "kiwoom" && <span className="muted">· 키움 기록</span>}
               <button type="submit" className="ghost">지우기</button>
             </form>
           ))}
@@ -256,7 +269,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
             <input name="memo" placeholder="메모 (예: 친구 몫)" maxLength={60} aria-label="메모" />
             <button type="submit">적기</button>
           </form>
-          <p className="muted flow-note">계좌에서 빼거나 넣은 돈을 적으면, 이 날 손익과 이번 달 합계, 주간 성적표에서 그만큼 빼고 계산해요. 미국 계좌 달러는 원화로 바꿔 적어 주세요.</p>
+          <p className="muted flow-note">계좌로 이체해 넣거나 뺀 돈은 키움 거래내역에서 30분마다 자동으로 찾아 손익에서 빼요(배당·이자·환전은 빼지 않아요). 빠진 게 있으면 여기에 직접 적어 주세요.</p>
           {events.length > 0 && (
             <>
               <div className="daily-sec">그날 일정</div>

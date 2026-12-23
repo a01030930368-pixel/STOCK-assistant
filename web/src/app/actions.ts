@@ -1157,6 +1157,9 @@ export async function addCashFlow(form: FormData) {
 }
 
 export async function deleteCashFlow(form: FormData) {
-  await query("DELETE FROM cash_flows WHERE id = $1", [num(form, "id")]);
+  // 키움에서 자동으로 찾은 건 숨겨 둬요(지워도 다음 조회 때 다시 들어오지 않게).
+  await query("UPDATE cash_flows SET hidden = true WHERE id = $1 AND source <> 'manual'", [num(form, "id")]).catch(() => undefined);
+  await query("DELETE FROM cash_flows WHERE id = $1 AND source = 'manual'", [num(form, "id")])
+    .catch(() => query("DELETE FROM cash_flows WHERE id = $1", [num(form, "id")]));
   revalidatePath("/daily");
 }

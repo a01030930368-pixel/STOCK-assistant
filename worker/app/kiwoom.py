@@ -370,6 +370,13 @@ class KiwoomClient:
                    "frgn_stex_code": "", "dmst_stex_tp": "%"}
         return parse_kr_fills(self._post_pages("/api/dostk/acnt", "kt00015", payload, "trst_ovrl_trde_prps_array"))
 
+    def cash_moves(self, start: str, end: str, account: str = "") -> list:
+        # kt00015 위탁종합거래내역요청. tp=1 입출금만. 조회만 하고 돈을 옮기지는 않아요.
+        from .fills import parse_cash_moves
+        payload = {"strt_dt": start, "end_dt": end, "tp": "1", "stk_cd": "", "crnc_cd": "", "gds_tp": "0",
+                   "frgn_stex_code": "", "dmst_stex_tp": "%"}
+        return parse_cash_moves(self._post_pages("/api/dostk/acnt", "kt00015", payload, "trst_ovrl_trde_prps_array"), account)
+
     def us_fills(self, start: str, end: str, ticker: str | None = None) -> list:
         # ust21180 미국주식 기간별 주문내역. 체결 수량이 있는 줄만 씁니다.
         # 거래소구분(stex_tp)을 넣으면 종목코드도 요구하므로, 전체 조회에서는 둘 다 보내지 않습니다.
