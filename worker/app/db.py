@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 import psycopg
@@ -1405,12 +1406,53 @@ def earnings_eve(conn: psycopg.Connection, day) -> list[tuple[str, tuple]]:
     return out
 
 
+def us_settle_day(sold):
+    """미국 주식을 판 돈이 키움 예수금에 들어오는 한국 날짜: 미국 다음 영업일(T+1)의 다음 날 아침.
+    (월요일 밤에 팔면 수요일, 금요일 밤에 팔면 화요일.) 미국 휴일은 따로 보지 않아요."""
+    nxt = sold + timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += timedelta(days=1)
+    return nxt + timedelta(days=1)
+
+
+def unsettled_sells(conn: psycopg.Connection, day) -> list[tuple]:
+    """그날(한국 날짜) 아직 예수금에 안 들어온 미국 주식 매도 대금: [(주문일, 달러)]"""
+    rows = conn.execute(
+        """SELECT trade_date, sum(quantity * price - COALESCE(fee, 0)) FROM trade_fills
+           WHERE market = 'US' AND side = 'sell' AND trade_date <= %s AND trade_date >= %s::date - 7
+           GROUP BY trade_date""", (day, day)).fetchall()
+    return [(d, float(v)) for d, v in rows if v and d <= day < us_settle_day(d)]
+
+
 def record_assets(conn: psycopg.Connection, day) -> None:
-    """오늘(한국 날짜) 내 돈 전체(원화 환산)를 적어 둡니다. 하루에 여러 번 불려도 마지막 값이 남아요."""
+    """오늘(한국 날짜) 내 돈 전체(원화 환산)를 적어 둡니다. 하루에 여러 번 불려도 마지막 값이 남아요.
+    미국 주식을 판 날부터 돈이 들어오기 전까지는 판 돈을 더해요. 안 그러면 판 날 손실, 들어온 날 수익처럼 보여요."""
+    fix_unsettled_history(conn)
     total = conn.execute(TOTAL_KRW).fetchone()[0]
+    pending = sum(v for _, v in unsettled_sells(conn, day))
+    if pending:
+        total = (total or 0) + Decimal(str(pending)) * Decimal(str(conn.execute(f"SELECT {USD_KRW}").fetchone()[0] or 0))
     if total and total > 0:
         conn.execute("""INSERT INTO asset_history (day, total) VALUES (%s, %s)
                         ON CONFLICT (day) DO UPDATE SET total = EXCLUDED.total, estimated = false""", (day, total))
+
+
+def fix_unsettled_history(conn: psycopg.Connection) -> None:
+    """예전 기록 중 미국 주식 판 돈이 아직 안 들어와 빠져 있던 날을 한 번만 바로잡아요(그날 환율로)."""
+    if get_setting(conn, "unsettled_fixed"):
+        return
+    days = [d for (d,) in conn.execute("SELECT day FROM asset_history WHERE NOT estimated ORDER BY day").fetchall()]
+    for day in days:
+        pending = sum(v for _, v in unsettled_sells(conn, day))
+        if not pending:
+            continue
+        rate = conn.execute(
+            f"""SELECT COALESCE((SELECT rate FROM fx_daily WHERE day <= %s ORDER BY day DESC LIMIT 1), ({USD_KRW}))""",
+            (day,)).fetchone()[0]
+        if rate:
+            conn.execute("UPDATE asset_history SET total = total + %s WHERE day = %s",
+                         (Decimal(str(pending)) * Decimal(str(rate)), day))
+    set_setting(conn, "unsettled_fixed", True)
 
 
 def asset_gap_inputs(conn: psycopg.Connection, since):
