@@ -121,6 +121,48 @@ def group(fills: list[Fill]) -> list[Fill]:
     return sorted(groups.values(), key=lambda f: (f.day, f.time or "", f.ticker))
 
 
+@dataclass(frozen=True)
+class CashMove:
+    """계좌에 넣거나 뺀 돈(이체 입금 +, 이체 출금 −). 수익 달력 손익에서 빼요."""
+    day: date
+    amount: Decimal
+    label: str
+    ref: str
+
+
+# 손익이거나(배당·이자) 계좌 안에서 오간 돈(환전·대체·증거금)은 입출금으로 보지 않아요.
+NOT_FLOW = ("배당", "이자", "분배", "환전", "대체", "증거금", "수수료", "세금", "대출", "상환", "이용료", "매수", "매도", "청약", "환불")
+
+
+def parse_cash_moves(rows: list[dict], account: str = "") -> list[CashMove]:
+    """kt00015 입출금(tp=1) 줄 → 이체 입금·출금만. 종목이 있는 줄(매매)은 빼요."""
+    out = []
+    for r in rows:
+        if (r.get("stk_cd") or "").strip():
+            continue
+        labels = " ".join(str(r.get(k) or "").strip() for k in ("io_tp_nm", "rmrk_nm", "trde_kind_nm"))
+        if any(w in labels for w in NOT_FLOW):
+            continue
+        sign = 0
+        # 방향은 입출구분·적요에서 봐요. 거래종류 '입출금'은 둘 다 들어 있어 방향을 알 수 없어요.
+        for k in ("io_tp_nm", "rmrk_nm"):
+            text = str(r.get(k) or "").replace("입출금", "")
+            if "출금" in text:
+                sign = -1
+                break
+            if "입금" in text:
+                sign = 1
+                break
+        day = _day(r.get("trde_dt"))
+        amount = abs(parse_number(r.get("trde_amt"))) or abs(parse_number(r.get("exct_amt")))
+        if not sign or not day or amount <= 0:
+            continue
+        no = str(r.get("trde_no") or "").strip() or f"{r.get('proc_tm') or ''}"
+        out.append(CashMove(day, sign * amount, (r.get("rmrk_nm") or r.get("io_tp_nm") or "").strip()[:30],
+                            f"kiwoom:{account}:{day.isoformat()}:{no}:{sign * amount}"))
+    return out
+
+
 def chunks(start: date, end: date, days: int = 31) -> list[tuple[str, str]]:
     """긴 기간을 한 달 남짓씩 잘라 YYYYMMDD 쌍으로 돌려줍니다."""
     out = []

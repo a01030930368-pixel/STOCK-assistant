@@ -209,3 +209,16 @@ def test_job_walks_back_for_older_fills(monkeypatch):
     calls = len(k.calls)
     job.run(FakeConn(), datetime(2026, 10, 20, 9, tzinfo=timezone.utc))
     assert len([c for c in k.calls[calls:] if c[0] == "kr"]) == 1  # 최근 10일만
+
+
+def test_cash_moves_keep_only_transfers_in_and_out():
+    out = {**KR_ROW, "trde_kind_nm": "입출금", "io_tp_nm": "출금", "rmrk_nm": "이체출금", "stk_cd": "", "stk_nm": "",
+           "trde_amt": "000000003000000", "trde_dt": "20261222", "trde_no": "000000007"}
+    dep = {**out, "io_tp_nm": "입금", "rmrk_nm": "타사이체입금", "trde_amt": "000000000500000", "trde_no": "000000008"}
+    dividend = {**dep, "rmrk_nm": "배당금입금", "trde_no": "9"}
+    fx = {**out, "rmrk_nm": "환전출금", "trde_no": "10"}
+    trade = KR_ROW
+    got = fills.parse_cash_moves([out, dep, dividend, fx, trade], "main")
+    assert [(m.day, m.amount, m.label) for m in got] == [
+        (date(2026, 12, 22), Decimal(-3000000), "이체출금"), (date(2026, 12, 22), Decimal(500000), "타사이체입금")]
+    assert got[0].ref == "kiwoom:main:2026-12-22:000000007:-3000000"

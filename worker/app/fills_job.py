@@ -24,6 +24,7 @@ HISTORY_CHUNKS = 6  # 한 번에 한 달씩 여섯 번
 HISTORY_EMPTY_STOP = 12  # 열두 달 연속 체결이 없으면 더 옛날은 없다고 봅니다
 HISTORY_ERROR_STOP = 3
 HISTORY_FLOOR = date(2010, 1, 1)
+CASH_DAYS = 40
 
 
 class FillsJob:
@@ -61,6 +62,18 @@ class FillsJob:
                 # 화면에서 바로 보이도록 마지막 결과를 남깁니다. 키가 섞이지 않게 오류 문구만 짧게 둡니다.
                 status[market] = {"at": now.isoformat(), "ok": False, "error": str(e)[:200]}
         db.set_setting(conn, "fills_status", status)
+        self.cash(conn, today, "main")
+
+    def cash(self, conn, today: date, account: str) -> None:
+        """최근 40일 이체 입금·출금을 찾아 수익 달력 손익에서 빼게 해요(예: 친구 몫을 빼서 보낸 돈)."""
+        try:
+            moves = []
+            for start, end in fills.chunks(today - timedelta(days=CASH_DAYS), today):
+                moves += self.kiwoom.cash_moves(start, end, account)
+            added = db.save_cash_moves(conn, moves)
+            log.info("%s 입출금 확인: %d건(새로 %d건)", "ISA" if account == "isa" else "국내 계좌", len(moves), added)
+        except Exception as e:
+            log.warning("%s 입출금 가져오기 실패: %s", "ISA" if account == "isa" else "국내 계좌", e)
 
     def _history(self, conn, market: str, fetch, today: date) -> None:
         hist = db.get_setting(conn, HISTORY_KEY) or {}

@@ -311,7 +311,10 @@ CREATE TABLE watchlist (
   name        TEXT NOT NULL,
   market      TEXT NOT NULL CHECK (market IN ('KR', 'US')),
   memo        TEXT NOT NULL DEFAULT '',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  source      TEXT NOT NULL DEFAULT 'manual',  -- manual | kiwoom(거래내역에서 자동으로 찾음)
+  ref         TEXT UNIQUE,                     -- 키움 거래 한 건을 한 번만 적도록
+  hidden      BOOLEAN NOT NULL DEFAULT false   -- 자동으로 찾은 걸 지우면 숨겨 둬요(다시 안 들어오게)
 );
 
 -- 잔고에 없는 관심종목의 현재가. 장중 2분마다 갱신

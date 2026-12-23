@@ -677,6 +677,11 @@ MIGRATIONS = [
     """CREATE TABLE IF NOT EXISTS cash_flows (
          id SERIAL PRIMARY KEY, day DATE NOT NULL, amount NUMERIC(20, 2) NOT NULL, memo TEXT NOT NULL DEFAULT '',
          created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
+    # 키움 거래내역에서 자동으로 찾은 입출금(source='kiwoom', ref로 한 번만). 지우면 hidden으로 남겨 다시 안 들어와요.
+    "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual'",
+    "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS ref TEXT",
+    "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT false",
+    "CREATE UNIQUE INDEX IF NOT EXISTS cash_flows_ref ON cash_flows (ref)",
 ]
 
 
@@ -1445,7 +1450,7 @@ def weekly_inputs(conn: psycopg.Connection, start, end):
     before = conn.execute("SELECT total, day FROM asset_history WHERE day < %s ORDER BY day DESC LIMIT 1", (start,)).fetchone()
     if before:
         # 그 사이 넣고 뺀 돈은 손익이 아니라서 비교 기준에 더해 둬요(뺀 돈이면 기준이 줄어요).
-        flow = conn.execute("SELECT COALESCE(sum(amount), 0) FROM cash_flows WHERE day > %s AND day <= %s",
+        flow = conn.execute("SELECT COALESCE(sum(amount), 0) FROM cash_flows WHERE NOT hidden AND day > %s AND day <= %s",
                             (before[1], end)).fetchone()[0]
         before = (before[0] + flow,)
     moves = conn.execute(
@@ -1520,6 +1525,16 @@ def briefing_holdings(conn: psycopg.Connection) -> list[tuple[str, str, float, f
 
 
 # ---------------------------------------------------------------- 텔레그램 명령
+
+def save_cash_moves(conn: psycopg.Connection, moves) -> int:
+    """키움에서 찾은 입출금을 한 번씩만 적어요. 사람이 지운 것(hidden)은 그대로 둬요."""
+    added = 0
+    for m in moves:
+        cur = conn.execute("""INSERT INTO cash_flows (day, amount, memo, source, ref) VALUES (%s, %s, %s, 'kiwoom', %s)
+                              ON CONFLICT (ref) DO NOTHING""", (m.day, m.amount, m.label, m.ref))
+        added += cur.rowcount
+    return added
+
 
 def save_fills(conn: psycopg.Connection, fills) -> None:
     # kt00015(수수료 포함)가 정본입니다. 하루치 조회(kt00009) 값은 kt00015 값을 덮지 않습니다.
