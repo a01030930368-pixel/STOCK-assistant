@@ -1,16 +1,26 @@
 // 수익 달력: 날마다 내 돈 전체(원화 환산)가 전날 기록보다 얼마나 변했는지. DB와 무관한 순수 함수입니다.
 
 export type AssetRow = { day: string; total: number };
-export type DayChange = { day: string; total: number; change: number | null; pct: number | null };
+export type DayChange = { day: string; total: number; change: number | null; pct: number | null; flow: number };
+// 직접 적은 입금(+)·출금(−). 날짜별 합계.
+export type Flows = Map<string, number>;
 
-// 기록이 있는 날마다 바로 앞 기록과 비교합니다. 맨 처음 기록은 비교할 게 없어 change가 null이에요.
-export function dailyChanges(rows: AssetRow[]): Map<string, DayChange> {
+// (from, to] 사이 입출금 합계. 계좌에 돈을 넣고 뺀 건 수익이 아니라서 변화에서 빼요.
+export function flowBetween(flows: Flows | undefined, from: string, to: string): number {
+  let sum = 0;
+  for (const [d, v] of flows ?? []) if (d > from && d <= to) sum += v;
+  return sum;
+}
+
+// 기록이 있는 날마다 바로 앞 기록과 비교합니다(그 사이 입출금은 빼고). 맨 처음 기록은 비교할 게 없어 change가 null이에요.
+export function dailyChanges(rows: AssetRow[], flows?: Flows): Map<string, DayChange> {
   const out = new Map<string, DayChange>();
   const sorted = [...rows].sort((a, b) => (a.day < b.day ? -1 : 1));
   sorted.forEach((r, i) => {
     const prev = sorted[i - 1];
-    const change = prev ? r.total - prev.total : null;
-    out.set(r.day, { day: r.day, total: r.total, change, pct: prev && prev.total > 0 ? Math.round((change! / prev.total) * 10000) / 100 : null });
+    const flow = prev ? flowBetween(flows, prev.day, r.day) : 0;
+    const change = prev ? r.total - prev.total - flow : null;
+    out.set(r.day, { day: r.day, total: r.total, change, flow, pct: prev && prev.total > 0 ? Math.round((change! / prev.total) * 10000) / 100 : null });
   });
   return out;
 }
@@ -45,7 +55,7 @@ export function monthCells(month: string): (string | null)[] {
 export type MonthSummary = { change: number | null; pct: number | null; ups: number; downs: number; from: string | null };
 
 // 이번 달 변화: 이번 달 마지막 기록 − 지난달 마지막 기록. 지난달 기록이 없으면 이번 달 첫 기록부터(from에 그날).
-export function monthSummary(rows: AssetRow[], changes: Map<string, DayChange>, month: string): MonthSummary {
+export function monthSummary(rows: AssetRow[], changes: Map<string, DayChange>, month: string, flows?: Flows): MonthSummary {
   const sorted = [...rows].sort((a, b) => (a.day < b.day ? -1 : 1));
   const inMonth = sorted.filter((r) => monthOf(r.day) === month);
   const before = sorted.filter((r) => monthOf(r.day) < month).at(-1);
@@ -58,7 +68,7 @@ export function monthSummary(rows: AssetRow[], changes: Map<string, DayChange>, 
     else if (c && c < 0) downs += 1;
   }
   if (!last || !base) return { change: null, pct: null, ups, downs, from: null };
-  const change = last.total - base.total;
+  const change = last.total - base.total - flowBetween(flows, base.day, last.day);
   return { change, pct: base.total > 0 ? Math.round((change / base.total) * 10000) / 100 : null, ups, downs, from: before ? null : base.day };
 }
 

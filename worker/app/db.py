@@ -673,6 +673,10 @@ MIGRATIONS = [
     """CREATE TABLE IF NOT EXISTS analyst_views (
          ticker TEXT PRIMARY KEY, market TEXT NOT NULL, data JSONB NOT NULL, ai JSONB, sig TEXT,
          updated_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
+    # 직접 적은 입금(+)·출금(−). 수익 달력·주간 성적표 손익에서 빼요(예: 친구 몫 떼어 준 돈).
+    """CREATE TABLE IF NOT EXISTS cash_flows (
+         id SERIAL PRIMARY KEY, day DATE NOT NULL, amount NUMERIC(20, 2) NOT NULL, memo TEXT NOT NULL DEFAULT '',
+         created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
 ]
 
 
@@ -1438,7 +1442,12 @@ def weekly_inputs(conn: psycopg.Connection, start, end):
     """주간 성적표에 쓸 값: (지금 전체, start 전날까지 마지막 전체, 보유 종목 줄, 다음 주 일정).
     보유 종목 줄은 (이름, 시장, 종목코드, ISA인지, 수량, 이번 주 마지막 종가, 지난주 마지막 종가)예요. 등락은 briefing.week_moves가 셈해요."""
     now = conn.execute("SELECT total FROM asset_history WHERE day <= %s ORDER BY day DESC LIMIT 1", (end,)).fetchone()
-    before = conn.execute("SELECT total FROM asset_history WHERE day < %s ORDER BY day DESC LIMIT 1", (start,)).fetchone()
+    before = conn.execute("SELECT total, day FROM asset_history WHERE day < %s ORDER BY day DESC LIMIT 1", (start,)).fetchone()
+    if before:
+        # 그 사이 넣고 뺀 돈은 손익이 아니라서 비교 기준에 더해 둬요(뺀 돈이면 기준이 줄어요).
+        flow = conn.execute("SELECT COALESCE(sum(amount), 0) FROM cash_flows WHERE day > %s AND day <= %s",
+                            (before[1], end)).fetchone()[0]
+        before = (before[0] + flow,)
     moves = conn.execute(
         """SELECT h.name, h.market, h.ticker, h.isa, h.quantity,
                   (SELECT close FROM price_history p WHERE p.ticker = h.ticker AND p.day <= %s ORDER BY day DESC LIMIT 1),

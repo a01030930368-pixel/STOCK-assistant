@@ -1143,3 +1143,20 @@ export async function readLabParse(id: string): Promise<LabParse | null> {
   if (!v || v.id !== id) return null;
   return { status: v.status ?? "pending", rule: v.rule, partial: v.partial, unsupported: v.unsupported, name: v.name, error: v.error };
 }
+
+// 수익 달력 입출금 기록: 넣은 돈(+)·뺀 돈(−)은 손익에서 빼요.
+export async function addCashFlow(form: FormData) {
+  const day = text(form, "day");
+  const amount = Math.abs(num(form, "amount"));
+  const sign = text(form, "kind") === "in" ? 1 : -1;
+  const memo = text(form, "memo").slice(0, 60);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(amount) && amount > 0 && amount < 1e13) {
+    await query("INSERT INTO cash_flows (day, amount, memo) VALUES ($1, $2, $3)", [day, sign * amount, memo]);
+  }
+  revalidatePath("/daily");
+}
+
+export async function deleteCashFlow(form: FormData) {
+  await query("DELETE FROM cash_flows WHERE id = $1", [num(form, "id")]);
+  revalidatePath("/daily");
+}
