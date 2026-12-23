@@ -17,7 +17,7 @@ const RULES: [RegExp, string][] = [
   [/\b(lawsuit|sues?|sued|probe|investigation|SEC|FDA|DOJ|antitrust|recall)\b|소송|제재|조사|리콜/i, "소송·규제"],
   [/\b(offering|buyback|repurchase|dividend|stock split)\b|유상증자|자사주|배당|액면분할/i, "주주·자금"],
   [/\b(CEO|CFO|chief executive|resign\w*|steps down|appoint\w*)\b|대표이사|사임|선임/i, "경영진"],
-  [/\b(launch\w*|unveil\w*|announce[sd]? (new|first)|breakthrough|milestone)\b|출시|공개|개발 성공/i, "신제품·기술"],
+  [/\b(launch\w*|unveil\w*|announce[sd]? (new|first)|breakthrough|milestone)\b|신제품|출시|개발 성공/i, "신제품·기술"],
 ];
 const NOT_NEWS = /\b(\d+ (stocks?|reasons|things)|stocks? to (buy|watch|sell)|should you|better buy|is it (too late|time)|what to know|here'?s why)\b|추천주|관련주/i;
 

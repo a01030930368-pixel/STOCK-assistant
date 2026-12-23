@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { articleUrl, importance, type NewsAi } from "@/lib/news";
+import { getPage } from "@/lib/getPage";
 import { articleParagraphs, chunks, translatedParagraphs } from "@/lib/reader";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +8,6 @@ export const dynamic = "force-dynamic";
 type Row = { url: string; real_url: string | null; title: string; title_ko: string | null; source: string;
   summary: string; summary_ko: string | null; ai: NewsAi | null; ticker: string };
 
-const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 const GOOGLE = "https://translate.googleapis.com/translate_a/single";
 
 // 같은 기사를 다시 열면 번역을 또 하지 않게 잠깐 기억해 둬요.
@@ -23,12 +23,7 @@ async function findNews(u: string): Promise<Row | null> {
 }
 
 async function fetchArticle(url: string): Promise<string[]> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9" },
-    redirect: "follow", signal: AbortSignal.timeout(10000), cache: "no-store",
-  });
-  if (!res.ok || !(res.headers.get("content-type") ?? "html").includes("html")) return [];
-  return articleParagraphs(await res.text());
+  return articleParagraphs(await getPage(url));
 }
 
 async function toKorean(paragraphs: string[]): Promise<string[]> {
@@ -52,15 +47,24 @@ export default async function ReadPage({ searchParams }: { searchParams: Promise
   let body = cache.get(original) ?? null;
   let problem = "";
   if (!body) {
+    let paragraphs: string[] = [];
     try {
-      const paragraphs = await fetchArticle(original);
-      if (paragraphs.length) {
+      paragraphs = await fetchArticle(original);
+      if (!paragraphs.length) problem = "이 사이트는 본문을 화면에서만 그려서 가져올 수 없어요.";
+    } catch (e) {
+      problem = `기사를 받아 오지 못했어요(${e instanceof Error ? e.message : "알 수 없음"}).`;
+      console.error("기사 받기 실패", new URL(original).hostname, e);
+    }
+    if (paragraphs.length) {
+      try {
         body = await toKorean(paragraphs);
         cache.set(original, body);
         if (cache.size > 40) cache.delete(cache.keys().next().value as string);
-      } else problem = "이 사이트는 본문을 가져올 수 없게 막아 뒀어요.";
-    } catch {
-      problem = "기사나 번역을 불러오지 못했어요. 잠시 뒤 다시 열어 보세요.";
+      } catch (e) {
+        problem = `번역을 불러오지 못했어요(${e instanceof Error ? e.message : "알 수 없음"}). 원문을 그대로 보여 드려요.`;
+        console.error("기사 번역 실패", e);
+        body = paragraphs;
+      }
     }
   }
   const why = importance(news);
@@ -74,11 +78,12 @@ export default async function ReadPage({ searchParams }: { searchParams: Promise
       </div>
       {why && <div className="news-why">⭐ {why}</div>}
       {points.length > 0 && <ul className="news-points">{points.map((p, i) => <li key={i}>{p}</li>)}</ul>}
+      {body && problem && <p className="muted">{problem}</p>}
       {body ? (
         <article className="reader-body">{body.map((p, i) => <p key={i}>{p}</p>)}</article>
       ) : (
         <>
-          <p className="muted">{problem} 아래는 기사 요약이에요.</p>
+          <p className="muted">{problem} 아래는 기사 요약이에요. 위의 &lsquo;원문 열기&rsquo;로 읽을 수 있어요.</p>
           {(news.summary_ko ?? news.summary) && <p>{news.summary_ko ?? news.summary}</p>}
         </>
       )}
