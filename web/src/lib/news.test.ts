@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { articleUrl, importantOnly, translatedUrl, type NewsAi } from "./news";
+import { articleUrl, importance, importantOnly, readerUrl, ruleWhy, type NewsAi } from "./news";
+import { articleParagraphs, chunks, translatedParagraphs } from "./reader";
 
 describe("뉴스", () => {
   it("articleUrl", () => {
@@ -8,17 +9,36 @@ describe("뉴스", () => {
     expect(articleUrl("https://x.com/a", null)).toBe("https://x.com/a");
   });
 
-  it("translatedUrl", () => {
-    expect(translatedUrl("https://finance.yahoo.com/news/nvda-123.html")).toBe(
-      "https://finance-yahoo-com.translate.goog/news/nvda-123.html?_x_tr_sl=auto&_x_tr_tl=ko&_x_tr_hl=ko");
-    expect(translatedUrl("https://www.my-site.co.kr/a?id=3#top")).toBe(
-      "https://www-my--site-co-kr.translate.goog/a?id=3&_x_tr_sl=auto&_x_tr_tl=ko&_x_tr_hl=ko#top");
-    expect(translatedUrl("not a url")).toContain("translate.google.com/translate?");
+  it("readerUrl", () => {
+    expect(readerUrl("https://finance.yahoo.com/news/a.html?x=1")).toBe("/news/read?u=https%3A%2F%2Ffinance.yahoo.com%2Fnews%2Fa.html%3Fx%3D1");
   });
 
-  it("importantOnly", () => {
+  it("importantOnly: AI가 본 건 AI대로, 안 본 건 제목 규칙으로", () => {
     const ai = (important: boolean, dup: string | null = null): NewsAi => ({ points: [], tone: "neutral", important, why: "", dup });
-    const items = [{ id: 1, ai: ai(true) }, { id: 2, ai: ai(true, "u1") }, { id: 3, ai: ai(false) }, { id: 4, ai: null }];
-    expect(importantOnly(items).map((x) => x.id)).toEqual([1]);
+    const items = [
+      { id: 1, title: "x", ai: ai(true) }, { id: 2, title: "x", ai: ai(true, "u1") }, { id: 3, title: "IonQ earnings beat", ai: ai(false) },
+      { id: 4, title: "IonQ wins $50M Air Force contract", ai: null }, { id: 5, title: "Why IonQ stock moved today", ai: null },
+    ];
+    expect(importantOnly(items).map((x) => x.id)).toEqual([1, 4]);
+    expect(importance(items[3])).toBe("계약·제휴");
+  });
+
+  it("ruleWhy", () => {
+    expect(ruleWhy("IonQ Q3 results top estimates")).toBe("실적");
+    expect(ruleWhy("Analyst upgrades Intel to Buy")).toBe("증권사 의견");
+    expect(ruleWhy("IonQ to acquire Oxford Ionics")).toBe("인수·합병");
+    expect(ruleWhy("3 Quantum Stocks to Buy Before 2027")).toBeNull();
+    expect(ruleWhy("Stocks drift as investors wait")).toBeNull();
+  });
+
+  it("기사 문단 고르기와 번역 묶음", () => {
+    const html = `<nav><p>Menu menu menu menu menu menu menu menu menu menu</p></nav><p>Short.</p>
+      <p>IonQ said on Tuesday it had signed a contract worth &amp; more than <b>$50 million</b>.</p>
+      <script>var x = "<p>not this paragraph at all, it is inside a script tag</p>"</script>
+      <p>IonQ said on Tuesday it had signed a contract worth &amp; more than <b>$50 million</b>.</p>`;
+    expect(articleParagraphs(html)).toEqual(["IonQ said on Tuesday it had signed a contract worth & more than $50 million ."]);
+    expect(chunks(["a".repeat(800), "b".repeat(800), "c"], 1500).map((c) => c.length)).toEqual([1, 2]);
+    expect(translatedParagraphs([[["첫 문단\n", "First\n"], ["둘째 문단", "Second"]]])).toEqual(["첫 문단", "둘째 문단"]);
+    expect(translatedParagraphs({})).toBeNull();
   });
 });

@@ -1771,3 +1771,10 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 }
 .flow-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.88rem; }
 .flow-row .ghost { margin-left: auto; font-size: 0.78rem; padding: 2px 8px; min-height: 0; }
+
+/* 앱 안에서 한국어로 읽는 기사 */
+.reader { max-width: 720px; margin: 0 auto; padding: 16px; }
+.reader h1 { font-size: 1.3rem; line-height: 1.45; margin: 8px 0 6px; }
+.reader-meta { font-size: 0.85rem; margin-bottom: 10px; }
+.reader-body p { line-height: 1.8; margin: 0 0 14px; }
+.reader-note { font-size: 0.78rem; margin-top: 20px; }

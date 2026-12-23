@@ -69,3 +69,29 @@ def test_pick_tickers_rests_failed_ones():
     news_ai._failed["UBER"] = now - timedelta(hours=3)
     assert news_ai.pick_tickers(Conn(), now, limit=2) == ["UBER", "INTC"]
     news_ai._failed.clear()
+
+
+def test_summarize_stops_for_an_hour_on_quota(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    class Conn:
+        def execute(self, sql, params=()):
+            return type("R", (), {"fetchall": lambda self: [], "fetchone": lambda self: None})()
+
+    asked = []
+
+    def ask(*a):
+        asked.append(1)
+        raise RuntimeError("gemini-flash-latest 429, gemini-pro-latest 429")
+
+    now = datetime(2026, 12, 23, 15, tzinfo=timezone.utc)
+    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now: ["IONQ", "UBER", "INTC"])
+    monkeypatch.setattr(news_ai, "_busy_until", None)
+    news_ai._failed.clear()
+    assert news_ai.summarize(Conn(), None, ask, "k", "m", now) == 0
+    assert len(asked) == 1  # 첫 종목에서 한도를 보고 멈춰요
+    assert news_ai.summarize(Conn(), None, ask, "k", "m", now + timedelta(minutes=30)) == 0
+    assert len(asked) == 1  # 한 시간 안에는 묻지 않아요
+    news_ai.summarize(Conn(), None, ask, "k", "m", now + timedelta(minutes=61))
+    assert len(asked) == 2
+    news_ai._failed.clear()

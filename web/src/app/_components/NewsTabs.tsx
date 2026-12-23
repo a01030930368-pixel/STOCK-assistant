@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { translatedUrl } from "@/lib/news";
+import { readerUrl } from "@/lib/news";
 
 export type NewsItem = { key: string; market: "KR" | "US"; ticker: string; title: string; titleKo: string | null; url: string; meta: string };
 
@@ -35,7 +35,7 @@ export default function NewsTabs({ items, initial }: { items: NewsItem[]; initia
             const ko = tab === "US" && korean && !/[가-힣]/.test(n.title);
             return (
               <li key={n.key}>
-                <a href={ko ? translatedUrl(n.url) : n.url} target="_blank" rel="noopener noreferrer">
+                <a href={ko ? readerUrl(n.url) : n.url} {...(ko ? {} : { target: "_blank", rel: "noopener noreferrer" })}>
                   {ko && n.titleKo ? n.titleKo : n.title}
                 </a>
                 <div className="meta">{n.ticker} · {n.meta}</div>
