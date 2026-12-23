@@ -1144,18 +1144,7 @@ export async function readLabParse(id: string): Promise<LabParse | null> {
   return { status: v.status ?? "pending", rule: v.rule, partial: v.partial, unsupported: v.unsupported, name: v.name, error: v.error };
 }
 
-// 수익 달력 입출금 기록: 넣은 돈(+)·뺀 돈(−)은 손익에서 빼요.
-export async function addCashFlow(form: FormData) {
-  const day = text(form, "day");
-  const amount = Math.abs(num(form, "amount"));
-  const sign = text(form, "kind") === "in" ? 1 : -1;
-  const memo = text(form, "memo").slice(0, 60);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(amount) && amount > 0 && amount < 1e13) {
-    await query("INSERT INTO cash_flows (day, amount, memo) VALUES ($1, $2, $3)", [day, sign * amount, memo]);
-  }
-  revalidatePath("/daily");
-}
-
+// 수익 달력 입출금(키움 기록에서 자동으로 찾음): 지우면 숨겨 둬요.
 export async function deleteCashFlow(form: FormData) {
   // 키움에서 자동으로 찾은 건 숨겨 둬요(지워도 다음 조회 때 다시 들어오지 않게).
   await query("UPDATE cash_flows SET hidden = true WHERE id = $1 AND source <> 'manual'", [num(form, "id")]).catch(() => undefined);
