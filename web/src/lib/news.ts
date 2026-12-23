@@ -38,4 +38,19 @@ export function importantOnly<T extends { title: string; ai: NewsAi | null }>(it
   return items.filter((n) => importance(n) !== null);
 }
 
+// AI가 아직 안 본 기사의 호재·악재를 제목 단어로 짐작해요. 둘 다 걸리면 중립.
+const GOOD = /\b(beats?|tops?|surges?|soars?|jumps?|rall(y|ies)|upgrade[sd]?|raises?|record|wins?|won|approv(al|ed|es)|buyback|outperform\w*)\b|상회|상향|수주|흑자|최대 실적|급등|승인|자사주 (매입|소각)/i;
+const BAD = /\b(miss(es|ed)?|falls? short|plunges?|tumbles?|slumps?|sinks?|downgrade[sd]?|cuts?|lawsuit|sued|probe|investigation|recall|layoffs?|dilut\w*|warns?|underperform\w*)\b|하회|하향|적자|급락|소송|제재|유상증자|감자|리콜|경고/i;
+
+export function ruleTone(title: string): NewsAi["tone"] {
+  const good = GOOD.test(title);
+  const bad = BAD.test(title);
+  return good === bad ? "neutral" : good ? "good" : "bad";
+}
+
+// 호재·악재: AI가 본 게 있으면 그걸, 없으면 제목 단어로(byRule이 true).
+export function toneOf(n: { title: string; ai: NewsAi | null }): { tone: NewsAi["tone"]; byRule: boolean } {
+  return n.ai ? { tone: n.ai.tone, byRule: false } : { tone: ruleTone(n.title), byRule: true };
+}
+
 export const TONE_WORD: Record<NewsAi["tone"], string> = { good: "호재", bad: "악재", neutral: "" };
