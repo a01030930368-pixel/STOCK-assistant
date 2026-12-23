@@ -44,8 +44,9 @@ function NewsCard({ n }: { n: StockNewsItem }) {
 }
 
 // 종목 뉴스: 전체 | 중요(AI가 중요하다고 본 것, 같은 사건은 한 번만. AI가 아직 못 본 기사는 제목 기준) | 전문가(증권사 의견).
-export default function StockNews({ items, expert }: { items: StockNewsItem[]; expert: ReactNode }) {
-  const important = importantOnly(items);
+// important: 지난 1년 치에서 모은 중요 기사(없으면 지금 보이는 기사에서 골라요).
+export default function StockNews({ items, important: past, expert }: { items: StockNewsItem[]; important?: StockNewsItem[]; expert: ReactNode }) {
+  const important = past ?? importantOnly(items);
   const [tab, setTab] = useState<"all" | "imp" | "pro">("all");
   const shown = tab === "pro" ? [] : tab === "imp" ? important : items;
   return (

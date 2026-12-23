@@ -838,3 +838,11 @@ CREATE TABLE lab_rules (
   done_at     TIMESTAMPTZ,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 앱 안 기사 화면에서 AI가 다듬은 한국어 번역
+CREATE TABLE news_reads (
+  url         TEXT PRIMARY KEY,
+  body        JSONB NOT NULL,
+  model       TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

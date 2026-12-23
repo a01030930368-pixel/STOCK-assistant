@@ -1778,3 +1778,5 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .reader-meta { font-size: 0.85rem; margin-bottom: 10px; }
 .reader-body p { line-height: 1.8; margin: 0 0 14px; }
 .reader-note { font-size: 0.78rem; margin-top: 20px; }
+.reader-status { font-size: 0.85rem; color: var(--accent); margin: 4px 0 12px; }
+.reader-body.dim { opacity: 0.6; }

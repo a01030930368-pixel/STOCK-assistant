@@ -683,6 +683,12 @@ MIGRATIONS = [
     "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS ref TEXT",
     "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT false",
     "CREATE UNIQUE INDEX IF NOT EXISTS cash_flows_ref ON cash_flows (ref)",
+    # 앱 안 기사 화면에서 AI가 다듬은 한국어 번역(한 번 다듬은 기사는 다시 AI를 부르지 않아요).
+    """CREATE TABLE IF NOT EXISTS news_reads (
+         url TEXT PRIMARY KEY,
+         body JSONB NOT NULL,
+         model TEXT NOT NULL DEFAULT '',
+         created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
 ]
 
 
@@ -851,7 +857,9 @@ def save_news(conn: psycopg.Connection, items: list[News]) -> None:
                  summary_ko = CASE WHEN stock_news.summary = EXCLUDED.summary THEN stock_news.summary_ko END""",
             (n.ticker, n.url, n.title, n.source, n.published_at, n.summary),
         )
-    conn.execute("DELETE FROM stock_news WHERE published_at < now() - interval '60 days'")
+    # '중요' 탭에 지난 소식도 모아 보여 주려고 1년 동안 남겨 둬요.
+    conn.execute("DELETE FROM stock_news WHERE published_at < now() - interval '365 days'")
+    conn.execute("DELETE FROM news_reads WHERE created_at < now() - interval '365 days'")
 
 
 def untranslated_news(conn: psycopg.Connection, limit: int = 40) -> list[tuple[str, str, str, str | None, str, str | None]]:
