@@ -1,6 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { articleUrl, importance, importantOnly, readerUrl, TONE_WORD, type NewsAi } from "@/lib/news";
+import { articleUrl, importance, importantOnly, readerUrl, TONE_WORD, toneOf, type NewsAi } from "@/lib/news";
 
 export type StockNewsItem = {
   url: string; realUrl: string | null; title: string; titleKo: string | null;
@@ -18,12 +18,13 @@ function NewsCard({ n }: { n: StockNewsItem }) {
   const why = importance(n);
   const title = english ? n.titleKo ?? n.title : n.title;
   const points = n.ai?.points ?? [];
-  const tone = n.ai ? TONE_WORD[n.ai.tone] : "";
+  const t = toneOf(n);
+  const tone = TONE_WORD[t.tone];
   const fallback = english ? n.summaryKo ?? n.summary : n.summary;
   return (
     <div className="card news-card">
       <div className="news-top">
-        {tone && <span className={`news-tone ${n.ai?.tone}`}>{tone}</span>}
+        {tone && <span className={`news-tone ${t.tone}${t.byRule ? " by-rule" : ""}`} title={t.byRule ? "제목 기준" : undefined}>{tone}</span>}
         {english ? <a href={href}>{title}</a> : <a href={href} target="_blank" rel="noreferrer">{title}</a>}
       </div>
       <div className="muted news-meta">

@@ -1716,6 +1716,7 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .news-tone { flex: none; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; border-radius: 5px; }
 .news-tone.good { color: var(--up); background: var(--up-soft); }
 .news-tone.bad { color: var(--down); background: var(--down-soft); }
+.news-tone.by-rule { background: transparent; border: 1px dashed currentColor; padding: 0 5px; }
 .news-meta a { color: var(--muted); text-decoration: underline; }
 .news-why { margin-top: 4px; font-size: 0.82rem; color: var(--accent); }
 .news-more { margin-top: 6px; }

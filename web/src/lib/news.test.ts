@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { articleUrl, importance, importantOnly, readerUrl, ruleWhy, type NewsAi } from "./news";
+import { articleUrl, importance, importantOnly, readerUrl, ruleTone, ruleWhy, toneOf, type NewsAi } from "./news";
 import { articleParagraphs, chunks, translatedParagraphs } from "./reader";
 
 describe("뉴스", () => {
@@ -29,6 +29,18 @@ describe("뉴스", () => {
     expect(ruleWhy("IonQ to acquire Oxford Ionics")).toBe("인수·합병");
     expect(ruleWhy("3 Quantum Stocks to Buy Before 2027")).toBeNull();
     expect(ruleWhy("Stocks drift as investors wait")).toBeNull();
+  });
+
+  it("ruleTone: 제목 단어로 호재·악재", () => {
+    expect(ruleTone("IonQ Q3 results top estimates")).toBe("good");
+    expect(ruleTone("Analyst downgrades Intel, cuts price target")).toBe("bad");
+    expect(ruleTone("아이온큐, 3분기 매출 예상 상회")).toBe("good");
+    expect(ruleTone("두산에너빌리티 영업이익 시장 기대 하회")).toBe("bad");
+    expect(ruleTone("IonQ beats on revenue but misses on EPS")).toBe("neutral");
+    expect(ruleTone("IonQ to present at conference")).toBe("neutral");
+    expect(toneOf({ title: "IonQ surges", ai: null })).toEqual({ tone: "good", byRule: true });
+    const ai: NewsAi = { points: [], tone: "bad", important: false, why: "", dup: null };
+    expect(toneOf({ title: "IonQ surges", ai })).toEqual({ tone: "bad", byRule: false });
   });
 
   it("기사 문단 고르기와 번역 묶음", () => {
