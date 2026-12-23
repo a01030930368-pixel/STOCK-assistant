@@ -1,6 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { articleUrl, importantOnly, translatedUrl, TONE_WORD, type NewsAi } from "@/lib/news";
+import { articleUrl, importance, importantOnly, readerUrl, TONE_WORD, type NewsAi } from "@/lib/news";
 
 export type StockNewsItem = {
   url: string; realUrl: string | null; title: string; titleKo: string | null;
@@ -13,8 +13,9 @@ function NewsCard({ n }: { n: StockNewsItem }) {
   const [open, setOpen] = useState(false);
   const english = !HANGUL.test(n.title);
   const real = articleUrl(n.url, n.realUrl);
-  // 영어 기사는 처음부터 한국어로 번역된 기사로 열어요. 원문은 옆 링크로.
-  const href = english ? translatedUrl(real) : real;
+  // 영어 기사는 앱 안에서 한국어로 번역해 읽어요. 원문은 옆 링크로.
+  const href = english ? readerUrl(real) : real;
+  const why = importance(n);
   const title = english ? n.titleKo ?? n.title : n.title;
   const points = n.ai?.points ?? [];
   const tone = n.ai ? TONE_WORD[n.ai.tone] : "";
@@ -23,13 +24,13 @@ function NewsCard({ n }: { n: StockNewsItem }) {
     <div className="card news-card">
       <div className="news-top">
         {tone && <span className={`news-tone ${n.ai?.tone}`}>{tone}</span>}
-        <a href={href} target="_blank" rel="noreferrer">{title}</a>
+        {english ? <a href={href}>{title}</a> : <a href={href} target="_blank" rel="noreferrer">{title}</a>}
       </div>
       <div className="muted news-meta">
         {n.meta}
         {english && <> · <a href={real} target="_blank" rel="noreferrer">원문</a></>}
       </div>
-      {n.ai?.important && n.ai.why && <div className="news-why">⭐ {n.ai.why}</div>}
+      {why && <div className="news-why">⭐ {why}{!n.ai && <span className="muted"> · 제목 기준</span>}</div>}
       {points.length > 0 ? (
         <>
           <button type="button" className="link-toggle news-more" onClick={() => setOpen(!open)}>
@@ -42,7 +43,7 @@ function NewsCard({ n }: { n: StockNewsItem }) {
   );
 }
 
-// 종목 뉴스: 전체 | 중요(AI가 중요하다고 본 것, 같은 사건은 한 번만) | 전문가(증권사 의견).
+// 종목 뉴스: 전체 | 중요(AI가 중요하다고 본 것, 같은 사건은 한 번만. AI가 아직 못 본 기사는 제목 기준) | 전문가(증권사 의견).
 export default function StockNews({ items, expert }: { items: StockNewsItem[]; expert: ReactNode }) {
   const important = importantOnly(items);
   const [tab, setTab] = useState<"all" | "imp" | "pro">("all");

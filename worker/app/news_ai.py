@@ -147,6 +147,8 @@ def resolve_urls(conn: psycopg.Connection, http: httpx.Client, limit: int = 30) 
 
 FAIL_WAIT = timedelta(hours=2)  # 요약이 실패한 종목은 잠깐 쉬고 다른 종목 먼저
 _failed: dict[str, datetime] = {}
+BUSY_WAIT = timedelta(hours=1)  # Gemini가 429(사용 한도)면 남은 종목도 똑같이 실패하니 한 시간 쉬어요
+_busy_until: datetime | None = None
 
 
 def pick_tickers(conn: psycopg.Connection, now: datetime, limit: int = TICKERS_PER_RUN) -> list[str]:
@@ -168,9 +170,12 @@ def pick_tickers(conn: psycopg.Connection, now: datetime, limit: int = TICKERS_P
 
 def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now: datetime | None = None) -> int:
     """요약 안 된 최근 기사가 있는 종목부터 몇 종목만. 한 종목은 최신 기사 PER_CALL개를 한 번에 물어요."""
+    global _busy_until
     if not ask:
         return 0
     now = now or datetime.now(timezone.utc)
+    if _busy_until and now < _busy_until:
+        return 0
     done = 0
     for ticker in pick_tickers(conn, now):
         name = (conn.execute(
@@ -196,8 +201,13 @@ def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now
         try:
             got = parse(ask(SYSTEM, prompt(name, items), key, model, http, 3072), len(items))
         except Exception as e:
-            log.warning("%s 뉴스 요약 실패, 나중에 다시 해요: %s", name, e)
             _failed[ticker] = now
+            if "429" in str(e):
+                # 한도가 찼으면 남은 종목에 더 물어봐도 같은 답이라, 한도를 아껴 다른 AI 기능이 쓸 수 있게 멈춰요.
+                _busy_until = now + BUSY_WAIT
+                log.warning("Gemini 사용 한도가 차서 뉴스 요약을 한 시간 쉬어요 (%s에서 멈춤)", name)
+                break
+            log.warning("%s 뉴스 요약 실패, 나중에 다시 해요: %s", name, e)
             continue
         for n, it in enumerate(items, 1):
             if it.get("old"):
