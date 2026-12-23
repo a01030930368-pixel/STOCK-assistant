@@ -39,8 +39,9 @@ def test_fetch_body_skips_google_news():
 
 
 def test_prompt_and_parse():
-    p = news_ai.prompt("엔비디아", [{"title": "A", "source": "Yahoo", "summary": "s", "body": ""}, {"title": "B", "source": "CNBC", "summary": "", "body": "본문"}])
-    assert "[1] A (Yahoo)\n    s" in p and "[2] B (CNBC)\n    본문" in p
+    p = news_ai.prompt([("엔비디아", [{"title": "A", "source": "Yahoo", "summary": "s", "body": ""}, {"title": "B", "source": "CNBC", "summary": "", "body": "본문"}]),
+                        ("인텔", [{"title": "C", "source": "WSJ", "summary": "", "body": ""}])])
+    assert p == "회사: 엔비디아\n[1] A (Yahoo)\n    s\n[2] B (CNBC)\n    본문\n\n회사: 인텔\n[3] C (WSJ)"
     text = """```json
 {"items":[{"n":1,"points":["블랙웰 후속 칩 출하를 1분기로 앞당김","데이터센터 가이던스 상향 언급","x","넷째"],"tone":"good","important":true,"why":"출하 앞당김","same":0},
 {"n":2,"points":"한 줄","tone":"weird","important":"false","why":"무시","same":1},
@@ -71,12 +72,46 @@ def test_pick_tickers_rests_failed_ones():
     news_ai._failed.clear()
 
 
+class _FakeNewsConn:
+    """종목마다 새 기사 1개, 예전 기사 없음. UPDATE는 기록해 둬요."""
+    def __init__(self):
+        self.updates = []
+
+    def execute(self, sql, params=()):
+        rows, one = [], None
+        if sql.lstrip().startswith("UPDATE"):
+            self.updates.append(params)
+        elif "SELECT name" in sql:
+            one = (params[0].lower(),)
+        elif "ai IS NULL" in sql:
+            rows = [(f"https://x/{params[0]}", "", f"{params[0]} news", "Yahoo", "")]
+        return type("R", (), {"fetchall": lambda self: rows, "fetchone": lambda self: one})()
+
+
+def test_summarize_asks_once_for_all_tickers(monkeypatch):
+    from datetime import datetime, timezone
+    import json
+
+    asked = []
+
+    def ask(system, prompt, key, model, http, max_tokens):
+        asked.append(prompt)
+        return json.dumps({"items": [{"n": 1, "points": ["a"], "tone": "good", "important": True, "why": "실적", "same": 0},
+                                     {"n": 2, "points": ["b"], "tone": "bad", "important": False, "why": "", "same": 1}]})
+
+    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now: ["IONQ", "UBER"])
+    monkeypatch.setattr(news_ai, "fetch_body", lambda url, http: "")
+    monkeypatch.setattr(news_ai, "_busy_until", None)
+    conn = _FakeNewsConn()
+    assert news_ai.summarize(conn, None, ask, "k", "m", datetime(2026, 12, 23, tzinfo=timezone.utc)) == 2
+    assert len(asked) == 1 and "회사: ionq" in asked[0] and "회사: uber" in asked[0]
+    by_ticker = {p[1]: p[0].obj for p in conn.updates}
+    assert by_ticker["IONQ"]["important"] is True
+    assert by_ticker["UBER"]["dup"] is None  # 다른 회사 기사와는 같은 사건으로 묶지 않아요
+
+
 def test_summarize_stops_for_an_hour_on_quota(monkeypatch):
     from datetime import datetime, timedelta, timezone
-
-    class Conn:
-        def execute(self, sql, params=()):
-            return type("R", (), {"fetchall": lambda self: [], "fetchone": lambda self: None})()
 
     asked = []
 
@@ -86,12 +121,13 @@ def test_summarize_stops_for_an_hour_on_quota(monkeypatch):
 
     now = datetime(2026, 12, 23, 15, tzinfo=timezone.utc)
     monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now: ["IONQ", "UBER", "INTC"])
+    monkeypatch.setattr(news_ai, "fetch_body", lambda url, http: "")
     monkeypatch.setattr(news_ai, "_busy_until", None)
     news_ai._failed.clear()
-    assert news_ai.summarize(Conn(), None, ask, "k", "m", now) == 0
-    assert len(asked) == 1  # 첫 종목에서 한도를 보고 멈춰요
-    assert news_ai.summarize(Conn(), None, ask, "k", "m", now + timedelta(minutes=30)) == 0
+    assert news_ai.summarize(_FakeNewsConn(), None, ask, "k", "m", now) == 0
+    assert len(asked) == 1
+    assert news_ai.summarize(_FakeNewsConn(), None, ask, "k", "m", now + timedelta(minutes=30)) == 0
     assert len(asked) == 1  # 한 시간 안에는 묻지 않아요
-    news_ai.summarize(Conn(), None, ask, "k", "m", now + timedelta(minutes=61))
+    news_ai.summarize(_FakeNewsConn(), None, ask, "k", "m", now + timedelta(minutes=61))
     assert len(asked) == 2
     news_ai._failed.clear()
