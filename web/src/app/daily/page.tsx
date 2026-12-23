@@ -6,7 +6,7 @@ import { loadBooks } from "@/lib/booksData";
 import { cellColor, dailyChanges, monthCells, monthOf, monthSummary, shiftMonth, shortWon, validDay, validMonth, type AssetRow } from "@/lib/daily";
 import { realized as isaRealized } from "@/lib/isa";
 import PortfolioNav from "@/app/_components/PortfolioNav";
-import { addCashFlow, deleteCashFlow } from "@/app/actions";
+import { deleteCashFlow } from "@/app/actions";
 import { marketDay, marketMonth, shiftDay, type Closes } from "@/lib/vsMarket";
 
 export const dynamic = "force-dynamic";
@@ -249,27 +249,19 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
               ))}
             </>
           )}
-          <div className="daily-sec">입금 · 출금 <span className="muted">손익이 아닌 돈의 이동</span></div>
-          {flowRows.filter((f) => f.day === day).map((f) => (
-            <form key={f.id} action={deleteCashFlow} className="flow-row">
-              <input type="hidden" name="id" value={f.id} />
-              <span className={Number(f.amount) > 0 ? "up" : "down"}>{Number(f.amount) > 0 ? "입금" : "출금"} {wonFull(Number(f.amount)).replace(/^[+−]/, "")}</span>
-              {f.memo && <span className="muted">{f.memo}</span>}
-              {f.source === "kiwoom" && <span className="muted">· 키움 기록</span>}
-              <button type="submit" className="ghost">지우기</button>
-            </form>
-          ))}
-          <form action={addCashFlow} className="flow-form">
-            <input type="hidden" name="day" value={day} />
-            <select name="kind" defaultValue="out" aria-label="입금 또는 출금">
-              <option value="out">출금</option>
-              <option value="in">입금</option>
-            </select>
-            <input name="amount" inputMode="numeric" placeholder="금액 (원)" required aria-label="금액" />
-            <input name="memo" placeholder="메모 (예: 친구 몫)" maxLength={60} aria-label="메모" />
-            <button type="submit">적기</button>
-          </form>
-          <p className="muted flow-note">계좌로 이체해 넣거나 뺀 돈은 키움 거래내역에서 30분마다 자동으로 찾아 손익에서 빼요(배당·이자·환전은 빼지 않아요). 빠진 게 있으면 여기에 직접 적어 주세요.</p>
+          {flowRows.some((f) => f.day === day) && (
+            <>
+              <div className="daily-sec">입금 · 출금 <span className="muted">키움 기록에서 찾았고, 손익에서 뺐어요</span></div>
+              {flowRows.filter((f) => f.day === day).map((f) => (
+                <form key={f.id} action={deleteCashFlow} className="flow-row">
+                  <input type="hidden" name="id" value={f.id} />
+                  <span className={Number(f.amount) > 0 ? "up" : "down"}>{Number(f.amount) > 0 ? "입금" : "출금"} {wonFull(Number(f.amount)).replace(/^[+−]/, "")}</span>
+                  {f.memo && <span className="muted">{f.memo}</span>}
+                  <button type="submit" className="ghost">지우기</button>
+                </form>
+              ))}
+            </>
+          )}
           {events.length > 0 && (
             <>
               <div className="daily-sec">그날 일정</div>

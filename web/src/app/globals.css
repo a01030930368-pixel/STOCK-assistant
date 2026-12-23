@@ -1771,7 +1771,3 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 }
 .flow-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.88rem; }
 .flow-row .ghost { margin-left: auto; font-size: 0.78rem; padding: 2px 8px; min-height: 0; }
-.flow-form { display: grid; grid-template-columns: auto 1fr; gap: 6px; margin-top: 6px; }
-.flow-form input[name="memo"] { grid-column: 1 / -1; }
-.flow-form button { grid-column: 1 / -1; }
-.flow-note { font-size: 0.76rem; margin-top: 6px; }
