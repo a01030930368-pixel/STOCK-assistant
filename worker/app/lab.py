@@ -17,7 +17,8 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
@@ -25,6 +26,7 @@ import psycopg
 from . import ai, db
 from .config import Config
 
+KST = ZoneInfo("Asia/Seoul")
 log = logging.getLogger("worker")
 
 POLL_SECONDS = 3
@@ -329,18 +331,21 @@ class LabWorker:
         conn.execute("UPDATE lab_rules SET status = 'running', error = NULL WHERE id = %s", (rid,))
         try:
             rule = clean_rule(raw)
-            today = today or datetime.now(timezone.utc).date()
+            today = today or datetime.now(KST).date()  # 한국 날짜(아침 9시 전에도 오늘 기준)
             uni = load_universe(conn, rule["market"], today - timedelta(days=365 * rule["years"] + WARMUP * 2))
             if not uni:
                 raise ValueError("연습용 일봉이 아직 없어요. 워커가 받는 중이에요")
             t0 = time.monotonic()
             res = backtest(uni, rule, today)
             res["seconds"] = round(time.monotonic() - t0, 1)
-            conn.execute("UPDATE lab_rules SET status = 'done', result = %s, done_at = now() WHERE id = %s", (json.dumps(res), rid))
+            # 돌리는 사이 규칙을 고쳤으면(다시 'queued') 옛 결과로 덮지 않아요. 고친 규칙을 다음에 돌려요.
+            conn.execute("UPDATE lab_rules SET status = 'done', result = %s, done_at = now() WHERE id = %s AND status = 'running'",
+                         (json.dumps(res), rid))
             log.info("실험실 규칙 %s: %s종목 거래 %s번 (%.1f초)", rid, res["tickers"], res["n"], res["seconds"])
         except Exception as e:
             log.warning("실험실 규칙 %s 돌리기 실패: %s", rid, e)
-            conn.execute("UPDATE lab_rules SET status = 'error', error = %s, done_at = now() WHERE id = %s", (str(e)[:300], rid))
+            conn.execute("UPDATE lab_rules SET status = 'error', error = %s, done_at = now() WHERE id = %s AND status = 'running'",
+                         (str(e)[:300], rid))
         return True
 
     def parse(self, conn: psycopg.Connection) -> bool:
@@ -363,6 +368,11 @@ class LabWorker:
 
 def loop(cfg: Config, db_conn) -> None:
     worker = LabWorker(cfg, httpx.Client(timeout=60))
+    # 돌리는 중에 PC·워커가 꺼졌던 규칙은 다시 줄 세워요(안 그러면 '돌리는 중'에 영영 멈춰요).
+    try:
+        db_conn.get().execute("UPDATE lab_rules SET status = 'queued' WHERE status = 'running'")
+    except Exception:
+        log.exception("멈춘 실험실 규칙 되살리기 실패")
     while True:
         try:
             while worker.run_once(db_conn.get()):

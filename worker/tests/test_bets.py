@@ -36,7 +36,7 @@ def test_score_against_consensus_and_my_number():
 
 def test_reaction_uses_first_trading_day_after_release():
     closes = [(date(2026, 10, 22), 100.0), (date(2026, 10, 23), 103.0), (date(2026, 10, 24), 99.0)]
-    assert round(bets.reaction(closes, date(2026, 10, 23)), 2) == -1.0  # 장 마감 뒤 발표 → 다음 날
+    assert round(bets.reaction(closes, date(2026, 10, 23)), 2) == -3.88  # 장 마감 뒤 발표 → 발표일 종가 대비 다음 날
     assert round(bets.reaction(closes, date(2026, 10, 23), "bmo"), 2) == 3.0  # 개장 전 발표 → 그날
     assert bets.reaction(closes, date(2026, 10, 24)) is None
 

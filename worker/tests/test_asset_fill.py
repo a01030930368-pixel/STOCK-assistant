@@ -38,3 +38,12 @@ def test_undoes_trades_after_the_day_and_skips_long_or_unpriced_gaps():
     assert rows[D(2026, 12, 3)] == 500_000 + 10 * 120 - 5 * 100 - 5 * 118
     assert asset_fill.estimate([(D(2026, 10, 1), 1.0, False), (D(2026, 11, 1), 1.0, False)], held, [], closes, [], 0) == []
     assert asset_fill.estimate(history, [("NEW", "KR", 1.0)], [], closes, [], 0) == []
+
+
+def test_cash_flows_move_estimated_days():
+    history = [(D(2026, 12, 1), 500_000.0, False), (D(2026, 12, 4), 400_000.0, False)]
+    held = [("005930", "KR", 10.0)]
+    closes = {"005930": [(D(2026, 12, 1), 100.0), (D(2026, 12, 2), 100.0), (D(2026, 12, 3), 100.0)]}
+    rows = dict(asset_fill.estimate(history, held, [], closes, [], 1400.0, [(D(2026, 12, 2), -100_000.0)]))
+    assert rows[D(2026, 12, 2)] == 400_000  # 2일에 10만 원 출금
+    assert rows[D(2026, 12, 3)] == 400_000

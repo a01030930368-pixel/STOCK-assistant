@@ -18,6 +18,7 @@ log = logging.getLogger("worker")
 
 WAIT_DAYS = 3  # 숫자가 이만큼 안 들어오면 있는 자료로 채점해요
 RETRY = timedelta(hours=1)
+_fails: dict[str, int] = {}  # 점검별 AI 실패 횟수
 VERDICTS = ("right", "wrong", "wait")
 WORD = {"right": "맞음", "wrong": "틀림", "wait": "아직"}
 ICON = {"right": "✅", "wrong": "❌", "wait": "⏳"}
@@ -117,24 +118,27 @@ def text(name: str, period: str, grades: list[dict]) -> str:
 # ---------------------------------------------------------------- DB
 
 def pending(conn: psycopg.Connection) -> list[tuple]:
-    """(점검 id, 종목, 분기, 발표일, 이름, 시장)"""
+    """(점검 id, 종목, 분기, 발표일, 이름, 시장, 숫자 없이 채점했었는지)
+    숫자 없이(3일 기다려도 안 들어와서) 채점한 점검은 45일 안에 숫자가 들어오면 한 번 더 채점해요."""
     return conn.execute(
-        """SELECT r.id, r.ticker, r.period, r.day, n.name, n.market FROM study_reviews r JOIN study_notes n ON n.ticker = r.ticker
-           WHERE r.done_at IS NULL AND r.ai IS NULL ORDER BY r.day""").fetchall()
+        """SELECT r.id, r.ticker, r.period, r.day, n.name, n.market, r.ai IS NOT NULL FROM study_reviews r JOIN study_notes n ON n.ticker = r.ticker
+           WHERE r.done_at IS NULL AND (r.ai IS NULL OR (COALESCE((r.ai->>'no_numbers')::boolean, false) AND r.day > CURRENT_DATE - 45))
+           ORDER BY r.day""").fetchall()
 
 
 def run(conn: psycopg.Connection, today: date, numbers_of, ask, key, model, http, queue, tried: dict, now: datetime,
         metric_value, metric_line, prev_year) -> int:
     """한 회차에 한 점검만 AI에게 물어요(무료 한도). queue(key, text)는 텔레그램 대기열."""
     done = 0
-    for rid, ticker, period, day, name, market in pending(conn):
+    for rid, ticker, period, day, name, market, again in pending(conn):
         if done >= 1:
             break
         q = numbers_of(ticker)
         has_numbers = any(q.get(period, {}).get(k) is not None for k in ("revenue", "operating_income"))
-        if not has_numbers and today < day + timedelta(days=WAIT_DAYS):
+        if not has_numbers and (again or today < day + timedelta(days=WAIT_DAYS)):
             continue
-        if tried.get(rid) and now - tried[rid] < RETRY:
+        # 실패할수록 1·2·4…시간(최대 하루) 더 기다려요(무료 한도를 계속 쓰지 않게)
+        if tried.get(rid) and now - tried[rid] < min(RETRY * 2 ** _fails.get(rid, 0), timedelta(hours=24)):
             continue
         theses = conn.execute(
             """SELECT id, title, rule, due_on, metric, op, target, status FROM study_theses
@@ -160,8 +164,10 @@ def run(conn: psycopg.Connection, today: date, numbers_of, ask, key, model, http
             try:
                 got = parse(ask(SYSTEM, prompt(name, words, fact_lines, today), key, model, http, 2048), {w[0] for w in words})
             except Exception as e:
-                log.warning("%s 가설 채점 실패, 한 시간 뒤 다시 해요: %s", name, e)
+                _fails[rid] = _fails.get(rid, 0) + 1
+                log.warning("%s 가설 채점 실패, 나중에 다시 해요(%d번째): %s", name, _fails[rid], e)
                 continue
+            _fails.pop(rid, None)
             for tid, *_ in words:
                 grades[tid] = got.get(tid) or {"verdict": "wait", "evidence": ["이번 자료로는 판단하기 어려워요"]}
         out = []
@@ -172,9 +178,9 @@ def run(conn: psycopg.Connection, today: date, numbers_of, ask, key, model, http
                 conn.execute("UPDATE study_theses SET status = %s, decided_at = now(), updated_at = now() WHERE id = %s AND status = ANY(%s)",
                              (g["verdict"], tid, list(OPEN)))
         conn.execute("UPDATE study_reviews SET ai = %s WHERE id = %s",
-                     (Jsonb({"at": datetime.now(timezone.utc).isoformat(), "grades": out}), rid))
+                     (Jsonb({"at": datetime.now(timezone.utc).isoformat(), "grades": out, "no_numbers": not has_numbers}), rid))
         if out:
-            queue(f"thesis-grade:{rid}", text(name, period, out))
+            queue(f"thesis-grade:{rid}" + (":numbers" if again else ""), text(name, period, out))
         log.info("%s %s 가설 %d개를 채점했어요", name, period, len(out))
         done += 1
     return done

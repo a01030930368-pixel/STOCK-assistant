@@ -81,7 +81,7 @@ def deliver(bot_token: str, chat_id: str, text: str, http: httpx.Client | None =
         else:
             send(bot_token, chat_id, text, http)
         return True
-    except httpx.ReadTimeout:
+    except (httpx.ReadTimeout, httpx.WriteTimeout):
         log.warning("텔레그램 응답이 늦어 보낸 것으로 칩니다")
         return True
     except httpx.HTTPStatusError as e:

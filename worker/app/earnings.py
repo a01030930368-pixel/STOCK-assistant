@@ -2,7 +2,7 @@
 
 국내: DART '영업(잠정)실적(공정공시)' 본문 표에서 이번 분기·지난 분기·1년 전 같은 분기 값을 읽어요.
       막대의 지난 분기들은 종목 페이지 재무제표(stock_statements)의 분기 값을 써요.
-미국: Finnhub 실적 달력(실제·예상 EPS와 매출). 분기는 회사 회계연도 기준이에요.
+미국: Finnhub 실적 달력(실제·예상 EPS와 매출). 분기는 발표일 바로 앞 달력 분기로 불러요(회계연도 아님).
 """
 import html
 import re
@@ -23,7 +23,7 @@ class Report:
     ticker: str
     name: str
     market: str
-    period: str  # 2026Q3 (미국은 회계연도)
+    period: str  # 2026Q3 (미국도 달력 분기)
     reported_on: date
     url: str
     # 항목별 {"cur": 이번 분기, "prev": 지난 분기, "yoy": 1년 전 같은 분기}. 국내는 원, 미국은 달러.
@@ -76,6 +76,23 @@ def kr_period(day: date) -> str:
     """잠정실적 공시일로 어느 분기 실적인지: 1~3월은 작년 4분기, 4~6월은 1분기 …"""
     q = (day.month - 1) // 3
     return f"{day.year - 1}Q4" if q == 0 else f"{day.year}Q{q}"
+
+
+def us_period(day: date) -> str:
+    """미국 실적도 발표일 바로 앞 달력 분기로 불러요(엔비디아 11월 발표 → 2026Q3).
+    회사마다 다른 회계연도(엔비디아 FY2027Q3) 대신 달력 분기로 맞춰야, SEC 재무제표(달력 분기)·8-K·예측 내기가 같은 분기를 가리켜요."""
+    return kr_period(day)
+
+
+def period_end_label(end: date) -> str:
+    """분기 마지막 날로 달력 분기 이름: 분기 초 45일 안에 끝나면 앞 분기(10월 26일에 끝난 분기 → 3분기). SEC 'CY2026Q3' 틀과 같아요."""
+    from datetime import timedelta
+    d = end - timedelta(days=45)
+    return f"{d.year}Q{(d.month - 1) // 3 + 1}"
+
+
+def prev_year_label(period: str) -> str:
+    return f"{int(period[:4]) - 1}{period[4:]}"
 
 
 def parse_preliminary(raw: str, day: date) -> tuple[str, dict[str, dict[str, float | None]]] | None:
@@ -139,7 +156,7 @@ def finnhub_entries(ticker: str, key: str, today: date, http: httpx.Client) -> l
             if e.get("date") and e.get("year") and e.get("quarter") and (e.get("epsActual") is not None or e.get("revenueActual") is not None)]
     seen, out = set(), []
     for e in sorted(rows, key=lambda e: e["date"]):
-        p = f"{e['year']}Q{e['quarter']}"
+        p = us_period(date.fromisoformat(e["date"][:10]))
         if p not in seen:
             seen.add(p)
             out.append({**e, "period": p})
@@ -158,7 +175,7 @@ def us_report(ticker: str, name: str, entries: list[dict]) -> Report | None:
     last = entries[-1]
     by = {e["period"]: e for e in entries}
     prev = entries[-2] if len(entries) > 1 else None
-    yoy = by.get(f"{last['year'] - 1}Q{last['quarter']}")
+    yoy = by.get(prev_year_label(last["period"]))
     lines = {}
     if last.get("revenueActual") is not None:
         lines["revenue"] = {"cur": last["revenueActual"], "prev": prev and prev.get("revenueActual"), "yoy": yoy and yoy.get("revenueActual")}
@@ -243,7 +260,7 @@ def quarter_label(p: str) -> str:
 
 def title_period(r: Report) -> str:
     y, q = r.period[:4], r.period[5:]
-    return f"{q}분기 실적 (잠정)" if r.market == "KR" else f"{q}분기 실적 (회계연도 {y[2:]}년)"
+    return f"{q}분기 실적 (잠정)" if r.market == "KR" else f"{y[2:]}년 {q}분기 실적"
 
 
 def message(r: Report, ai: str = "", held: bool = True) -> str:
@@ -294,7 +311,7 @@ AI_SYSTEM = """너는 개인 투자자에게 회사 실적 발표를 풀어 주�
 
 
 def ai_prompt(r: Report, news: list[tuple[str, str]]) -> str:
-    out = [f"회사: {r.name} ({r.ticker})", f"분기: {r.period}" + (" (회계연도)" if r.market == "US" else " (잠정 실적)"), ""]
+    out = [f"회사: {r.name} ({r.ticker})", f"분기: {r.period}" + (" (달력 기준, 발표일 바로 앞 분기)" if r.market == "US" else " (잠정 실적)"), ""]
     for item in ITEMS:
         if v := r.lines.get(item):
             out.append(f"{LABEL[item]}: 이번 분기 {money(v['cur'], r.market)}, 지난 분기 {money(v.get('prev'), r.market)}, 1년 전 같은 분기 {money(v.get('yoy'), r.market)}")

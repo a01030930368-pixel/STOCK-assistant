@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import psycopg
@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 
 from .alerts import Alert
 from .levels import Level
-from .calendar import Event
+from .calendar import Event, is_holiday
 from .kiwoom import Balance, Cash, UsBalance
 from .macro import Indicator
 from .research import Earnings, Financials, News
@@ -683,6 +683,11 @@ MIGRATIONS = [
     "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS ref TEXT",
     "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT false",
     "CREATE UNIQUE INDEX IF NOT EXISTS cash_flows_ref ON cash_flows (ref)",
+    # 뉴스를 1년 치 쌓아서 찾기 빠르게(종목별 최신순, 기사 읽기 화면의 주소 확인, 오래된 것 지우기)
+    "CREATE INDEX IF NOT EXISTS stock_news_ticker_time ON stock_news (ticker, published_at DESC)",
+    "CREATE INDEX IF NOT EXISTS stock_news_time ON stock_news (published_at)",
+    "CREATE INDEX IF NOT EXISTS stock_news_url ON stock_news (url)",
+    "CREATE INDEX IF NOT EXISTS stock_news_real_url ON stock_news (real_url)",
     # 앱 안 기사 화면에서 AI가 다듬은 한국어 번역(한 번 다듬은 기사는 다시 AI를 부르지 않아요).
     """CREATE TABLE IF NOT EXISTS news_reads (
          url TEXT PRIMARY KEY,
@@ -695,6 +700,82 @@ MIGRATIONS = [
 def migrate(conn: psycopg.Connection) -> None:
     for statement in MIGRATIONS:
         conn.execute(statement)
+    relabel_us_periods(conn)
+
+
+US_TICKER = "ticker ~ '^[A-Z]'"
+
+
+def _shift(period: str, n: int) -> str:
+    i = int(period[:4]) * 4 + int(period[5:]) - 1 + n
+    return f"{i // 4}Q{i % 4 + 1}"
+
+
+def _relabel(conn, table: str, key: str, rows: list[tuple], set_extra: str = "", unique: bool = True, mine: str = "") -> None:
+    """rows: [(티커, 키 값, 옛 분기, 새 분기)]. 바꾸는 중 이름이 겹치지 않게 임시 이름을 거쳐요.
+    같은 종목에 새 분기가 이미 있으면 옛 줄을 지워요. set_extra: 같이 바꿀 칸(예: "id = %(ticker)s || ':' || %(new)s")."""
+    rows = [r for r in rows if r[3] and r[2] != r[3]]
+    temps = []
+    for n, (t, kv, old, new) in enumerate(rows):
+        temp = f"~{n}"
+        conn.execute(f"UPDATE {table} SET period = %s WHERE {key} = %s AND period = %s", (temp, kv, old))
+        temps.append((t, temp, new))
+    for t, temp, new in temps:
+        if unique and conn.execute(f"SELECT 1 FROM {table} WHERE ticker = %s AND period = %s", (t, new)).fetchone():
+            # 둘 중 내가 적은 게 있는 쪽(mine 조건)을 남겨요
+            moved_mine = mine and conn.execute(f"SELECT {mine} FROM {table} WHERE ticker = %s AND period = %s", (t, temp)).fetchone()[0]
+            there_mine = mine and conn.execute(f"SELECT {mine} FROM {table} WHERE ticker = %s AND period = %s", (t, new)).fetchone()[0]
+            if not (moved_mine and not there_mine):
+                conn.execute(f"DELETE FROM {table} WHERE ticker = %s AND period = %s", (t, temp))
+                continue
+            conn.execute(f"DELETE FROM {table} WHERE ticker = %s AND period = %s", (t, new))
+            extra = f", {set_extra}" if set_extra else ""
+            conn.execute(f"UPDATE {table} SET period = %(new)s{extra} WHERE ticker = %(ticker)s AND period = %(temp)s",
+                         {"new": new, "ticker": t, "temp": temp})
+        else:
+            extra = f", {set_extra}" if set_extra else ""
+            conn.execute(f"UPDATE {table} SET period = %(new)s{extra} WHERE ticker = %(ticker)s AND period = %(temp)s",
+                         {"new": new, "ticker": t, "temp": temp})
+
+
+def relabel_us_periods(conn: psycopg.Connection) -> None:
+    """한 번만: 미국 종목 분기 이름을 회계연도(엔비디아 2027Q3)에서 발표일 바로 앞 달력 분기(2026Q3)로 바꿔요.
+    예전엔 Finnhub(회계연도)와 SEC(달력)가 섞여, 예측 내기가 지난 실적으로 바로 채점되거나 실적 점검이 두 번 생겼어요."""
+    from .earnings import kr_period
+    if get_setting(conn, "us_calendar_periods"):
+        return
+    with conn.transaction():
+        # 회계연도 → 달력 분기 짝(발표일을 아는 예상치·실적에서)
+        fmap: dict[str, dict[str, str]] = {}
+        for t, p, d in conn.execute(
+                f"""SELECT ticker, period, reported_on FROM earnings_estimates WHERE {US_TICKER} AND reported_on IS NOT NULL
+                    UNION SELECT ticker, period, reported_on FROM earnings_reports WHERE market = 'US'""").fetchall():
+            fmap.setdefault(t, {})[p] = kr_period(d)
+
+        def conv(t: str, p: str) -> str:
+            m = fmap.get(t) or {}
+            if p in m:
+                return m[p]
+            if not m:
+                return p
+            last = max(m)
+            n = (int(m[last][:4]) * 4 + int(m[last][5:])) - (int(last[:4]) * 4 + int(last[5:]))
+            return _shift(p, n)
+
+        est = conn.execute(f"SELECT ticker, period, reported_on FROM earnings_estimates WHERE {US_TICKER}").fetchall()
+        _relabel(conn, "earnings_estimates", "ticker", [(t, t, p, kr_period(d) if d else conv(t, p)) for t, p, d in est])
+        rep = conn.execute("SELECT id, ticker, period, reported_on FROM earnings_reports WHERE market = 'US'").fetchall()
+        _relabel(conn, "earnings_reports", "id", [(t, i, p, kr_period(d)) for i, t, p, d in rep],
+                 "id = 'US:' || %(ticker)s || ':' || %(new)s")
+        fil = conn.execute(f"""SELECT url, ticker, period, day FROM earnings_filings
+                               WHERE {US_TICKER} AND source IN ('sec_10q', 'sec_10k')""").fetchall()
+        _relabel(conn, "earnings_filings", "url", [(t, u, p, kr_period(d)) for u, t, p, d in fil], unique=False)
+        bets = conn.execute(f"SELECT ticker, period FROM earnings_bets WHERE {US_TICKER}").fetchall()
+        _relabel(conn, "earnings_bets", "ticker", [(t, t, p, conv(t, p)) for t, p in bets])
+        rev = conn.execute(f"SELECT id, ticker, period, day FROM study_reviews WHERE {US_TICKER} ORDER BY done_at NULLS LAST, id").fetchall()
+        _relabel(conn, "study_reviews", "id", [(t, i, p, kr_period(d)) for i, t, p, d in rev],
+                 "id = %(ticker)s || ':' || %(new)s", mine="(done_at IS NOT NULL OR memo <> '' OR items <> '[]'::jsonb)")
+        set_setting(conn, "us_calendar_periods", True)
 
 
 def save_balance(conn: psycopg.Connection, balance: Balance) -> None:
@@ -857,7 +938,10 @@ def save_news(conn: psycopg.Connection, items: list[News]) -> None:
                  summary_ko = CASE WHEN stock_news.summary = EXCLUDED.summary THEN stock_news.summary_ko END""",
             (n.ticker, n.url, n.title, n.source, n.published_at, n.summary),
         )
-    # '중요' 탭에 지난 소식도 모아 보여 주려고 1년 동안 남겨 둬요.
+
+
+def prune_news(conn: psycopg.Connection) -> None:
+    """'중요' 탭에 지난 소식도 모아 보여 주려고 1년 동안 남겨 둬요. 한 시간에 한 번만 지워요(종목마다 지우면 느려져요)."""
     conn.execute("DELETE FROM stock_news WHERE published_at < now() - interval '365 days'")
     conn.execute("DELETE FROM news_reads WHERE created_at < now() - interval '365 days'")
 
@@ -1416,9 +1500,9 @@ def earnings_eve(conn: psycopg.Connection, day) -> list[tuple[str, tuple]]:
 
 def us_settle_day(sold):
     """미국 주식을 판 돈이 키움 예수금에 들어오는 한국 날짜: 미국 다음 영업일(T+1)의 다음 날 아침.
-    (월요일 밤에 팔면 수요일, 금요일 밤에 팔면 화요일.) 미국 휴일은 따로 보지 않아요."""
+    (월요일 밤에 팔면 수요일, 금요일 밤에 팔면 화요일.) 미국 휴장일(크리스마스·새해 등)은 건너뛰어요."""
     nxt = sold + timedelta(days=1)
-    while nxt.weekday() >= 5:
+    while nxt.weekday() >= 5 or is_holiday("US", nxt):
         nxt += timedelta(days=1)
     return nxt + timedelta(days=1)
 
@@ -1449,18 +1533,20 @@ def fix_unsettled_history(conn: psycopg.Connection) -> None:
     """예전 기록 중 미국 주식 판 돈이 아직 안 들어와 빠져 있던 날을 한 번만 바로잡아요(그날 환율로)."""
     if get_setting(conn, "unsettled_fixed"):
         return
-    days = [d for (d,) in conn.execute("SELECT day FROM asset_history WHERE NOT estimated ORDER BY day").fetchall()]
-    for day in days:
-        pending = sum(v for _, v in unsettled_sells(conn, day))
-        if not pending:
-            continue
-        rate = conn.execute(
-            f"""SELECT COALESCE((SELECT rate FROM fx_daily WHERE day <= %s ORDER BY day DESC LIMIT 1), ({USD_KRW}))""",
-            (day,)).fetchone()[0]
-        if rate:
-            conn.execute("UPDATE asset_history SET total = total + %s WHERE day = %s",
-                         (Decimal(str(pending)) * Decimal(str(rate)), day))
-    set_setting(conn, "unsettled_fixed", True)
+    # 한 번에 끝내요. 중간에 끊기면 일부 날만 더해진 채 다시 처음부터 더해지는 일이 없게.
+    with conn.transaction():
+        days = [d for (d,) in conn.execute("SELECT day FROM asset_history WHERE NOT estimated ORDER BY day").fetchall()]
+        for day in days:
+            pending = sum(v for _, v in unsettled_sells(conn, day))
+            if not pending:
+                continue
+            rate = conn.execute(
+                f"""SELECT COALESCE((SELECT rate FROM fx_daily WHERE day <= %s ORDER BY day DESC LIMIT 1), ({USD_KRW}))""",
+                (day,)).fetchone()[0]
+            if rate:
+                conn.execute("UPDATE asset_history SET total = total + %s WHERE day = %s",
+                             (Decimal(str(pending)) * Decimal(str(rate)), day))
+        set_setting(conn, "unsettled_fixed", True)
 
 
 def asset_gap_inputs(conn: psycopg.Connection, since):
@@ -1576,6 +1662,16 @@ def briefing_holdings(conn: psycopg.Connection) -> list[tuple[str, str, float, f
 
 # ---------------------------------------------------------------- 텔레그램 명령
 
+def cash_flow_days(conn: psycopg.Connection, since) -> list[tuple]:
+    """[(날, 원)] 숨기지 않은 입금(+)·출금(−)"""
+    return [(d, float(v)) for d, v in conn.execute(
+        "SELECT day, sum(amount) FROM cash_flows WHERE NOT hidden AND day >= %s GROUP BY day ORDER BY day", (since,)).fetchall()]
+
+
+def first_asset_day(conn: psycopg.Connection):
+    return conn.execute("SELECT min(day) FROM asset_history").fetchone()[0]
+
+
 def save_cash_moves(conn: psycopg.Connection, moves) -> int:
     """키움에서 찾은 입출금을 한 번씩만 적어요. 사람이 지운 것(hidden)은 그대로 둬요."""
     added = 0
@@ -1583,7 +1679,22 @@ def save_cash_moves(conn: psycopg.Connection, moves) -> int:
         cur = conn.execute("""INSERT INTO cash_flows (day, amount, memo, source, ref) VALUES (%s, %s, %s, 'kiwoom', %s)
                               ON CONFLICT (ref) DO NOTHING""", (m.day, m.amount, m.label, m.ref))
         added += cur.rowcount
+    dedupe_cash_flows(conn)
     return added
+
+
+def dedupe_cash_flows(conn: psycopg.Connection) -> None:
+    """같은 돈이 두 번 빠지지 않게 정리해요.
+    - 예전에 손으로 적은 입출금과 같은 날(±1일)·같은 금액의 키움 기록이 있으면 손으로 적은 쪽을 숨겨요.
+    - 내 일반 계좌 ↔ ISA 사이에 옮긴 돈(같은 날, 한쪽 출금·다른 쪽 입금, 같은 금액)은 내 돈 전체가 그대로라 둘 다 숨겨요."""
+    conn.execute("""UPDATE cash_flows m SET hidden = true
+                    WHERE m.source = 'manual' AND NOT m.hidden AND EXISTS (
+                      SELECT 1 FROM cash_flows k WHERE k.source = 'kiwoom' AND NOT k.hidden
+                        AND k.amount = m.amount AND abs(k.day - m.day) <= 1)""")
+    conn.execute("""UPDATE cash_flows a SET hidden = true
+                    WHERE a.source = 'kiwoom' AND NOT a.hidden AND EXISTS (
+                      SELECT 1 FROM cash_flows b WHERE b.source = 'kiwoom' AND b.id <> a.id AND b.day = a.day
+                        AND b.amount = -a.amount AND split_part(b.ref, ':', 2) <> split_part(a.ref, ':', 2))""")
 
 
 def save_fills(conn: psycopg.Connection, fills) -> None:
@@ -1717,12 +1828,13 @@ def save_sector_daily(conn: psycopg.Connection, market: str, code: str, closes: 
 
 
 def save_market_intraday(conn: psycopg.Connection, code: str, bars: list, keep_days: int = 10) -> None:
-    """매크로 지수의 15분 봉(1일·3일·1주 차트용). 열흘 넘은 건 지워요."""
+    """매크로 지수의 15분 봉(1일·3일·1주 차트용). 열흘 넘은 건 적지 않고(받은 한 달 치를 다 적었다 지우지 않게), 남은 것도 지워요."""
+    since = datetime.now(timezone.utc) - timedelta(days=keep_days)
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO market_intraday (code, at, close) VALUES (%s, %s, %s)
                ON CONFLICT (code, at) DO UPDATE SET close = EXCLUDED.close""",
-            [(code, t, c) for t, c in bars],
+            [(code, t, c) for t, c in bars if t >= since],
         )
     conn.execute("DELETE FROM market_intraday WHERE code = %s AND at < now() - make_interval(days => %s)", (code, keep_days))
 

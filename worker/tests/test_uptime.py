@@ -82,7 +82,7 @@ def test_on_start_and_flush(monkeypatch):
     assert store[uptime.PENDING_KEY]["off"] == k(2026, 12, 13, 23, 0).isoformat()
 
     sent = []
-    monkeypatch.setattr(uptime, "compose", lambda c, off, on_: "글")
+    monkeypatch.setattr(uptime, "compose", lambda c, off, on_, woke=False: "글")
     monkeypatch.setattr(uptime.telegram, "deliver", lambda *a, **kw: sent.append(a[2]) or True)
 
     class Cfg:
@@ -93,3 +93,11 @@ def test_on_start_and_flush(monkeypatch):
     assert sent == [] and not conn.deleted
     uptime.flush(Cfg, conn, on + timedelta(minutes=4), on)
     assert sent == ["글"] and conn.deleted == [uptime.PENDING_KEY]
+
+
+def test_message_after_sleep():
+    from datetime import datetime, timezone
+    off = datetime(2026, 12, 24, 1, tzinfo=timezone.utc)
+    on = datetime(2026, 12, 24, 5, tzinfo=timezone.utc)
+    text = uptime.message(off, on, [], [], 0, None, [], woke=True)
+    assert text.startswith("💤 PC가 절전에서 깨어났어요\n약 4시간 잠들어 있었어요")

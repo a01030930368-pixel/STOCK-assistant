@@ -156,7 +156,16 @@ def gemini_chain(model: str, max_tokens: int) -> tuple[str, ...]:
 GEMINI_MIN_TOKENS = 4096
 
 
+# 모든 모델이 한도(429)로 거절하면 뉴스·전문가·핫이슈·가설 등 다른 기능도 똑같이 막혀요.
+# 잠깐 아무도 묻지 않게 해서, 남은 한도를 헛되이 쓰지 않고 다시 풀리면 바로 쓸 수 있게 해요.
+QUOTA_PAUSE = 600  # 초
+_quota_until = 0.0
+
+
 def gemini_text(system: str, prompt: str, key: str, model: str, http: httpx.Client, max_tokens: int = 2048) -> str:
+    global _quota_until
+    if time.time() < _quota_until:
+        raise AiBusy("Gemini 사용 한도(429)가 차서 잠깐 쉬는 중이에요")
     errors = []
     config: dict = {"maxOutputTokens": max(max_tokens, GEMINI_MIN_TOKENS)}
     # JSON으로 답하라는 지시가 있는 곳에서만 JSON 형식을 강제합니다. "티커|문장" 같은 글로 답할 곳까지 막으면 답이 깨져요.
@@ -183,6 +192,8 @@ def gemini_text(system: str, prompt: str, key: str, model: str, http: httpx.Clie
         if cands and cands[0].get("finishReason") == "MAX_TOKENS":
             raise Truncated(f"Gemini 답이 길이 한도({config['maxOutputTokens']})에서 잘렸어요 ({m})")
         return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    if errors and all(code == 429 for _, code in errors):
+        _quota_until = time.time() + QUOTA_PAUSE
     raise _gave_up(errors)
 
 

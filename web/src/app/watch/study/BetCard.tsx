@@ -63,13 +63,14 @@ export default function BetCard({ ticker, market, data, today, onSaved }: { tick
         </div>
         <p className="muted bet-cons">
           {data.est && (data.est.rev !== null || data.est.op !== null) ? (
-            <>시장 예상 · 매출 <b>{short(data.est.rev, market)}</b> · 영업이익 <b>{short(data.est.op, market)}</b> <span className="th-small">({fullDot(data.est.asOf)} 기준)</span></>
+            <>시장 예상 · 매출 <b>{short(data.est.rev, market)}</b>{market === "KR" && <> · 영업이익 <b>{short(data.est.op, market)}</b></>} <span className="th-small">({fullDot(data.est.asOf)} 기준)</span></>
           ) : "아직 시장 예상치가 없어요. 숫자를 적어 두면 그 숫자로 채점해요."}
         </p>
         <div className="bet-row"><span className="bet-l">매출</span>{seg("revDir", DIRS, DIR_WORD, "예상보다 ")}
           <input className="bet-num" inputMode="decimal" value={v.revValue} placeholder={unit} aria-label={`매출 (${unit})`} onChange={(e) => set("revValue", e.target.value)} />
         </div>
-        <div className="bet-row"><span className="bet-l">영업이익</span>{seg("opDir", DIRS, DIR_WORD, "예상보다 ")}
+        {/* 미국은 영업이익 시장 예상치가 없어서(Finnhub) '예상보다 높다/낮다'는 채점할 수 없어요. 내 숫자로만 채점해요. */}
+        <div className="bet-row"><span className="bet-l">영업이익</span>{market === "KR" ? seg("opDir", DIRS, DIR_WORD, "예상보다 ") : <span className="muted th-small">숫자로만 채점(±5%)</span>}
           <input className="bet-num" inputMode="decimal" value={v.opValue} placeholder={unit} aria-label={`영업이익 (${unit})`} onChange={(e) => set("opValue", e.target.value)} />
         </div>
         <div className="bet-row"><span className="bet-l">다음 날 주가</span>{seg("pxDir", PXS, PX_WORD)}

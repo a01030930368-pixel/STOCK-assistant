@@ -158,6 +158,10 @@ CREATE TABLE stock_news (
   ai            JSONB, -- AI 정리 {points, tone, important, why, dup}(worker/app/news_ai.py)
   PRIMARY KEY (ticker, url)
 );
+CREATE INDEX stock_news_ticker_time ON stock_news (ticker, published_at DESC);
+CREATE INDEX stock_news_time ON stock_news (published_at);
+CREATE INDEX stock_news_url ON stock_news (url);
+CREATE INDEX stock_news_real_url ON stock_news (real_url);
 
 -- 종목 '전문가' 탭: 투자의견 수·목표가·최근 리포트(data)와 AI 찬성 vs 걱정(ai). worker/app/experts.py
 CREATE TABLE analyst_views (
@@ -311,10 +315,7 @@ CREATE TABLE watchlist (
   name        TEXT NOT NULL,
   market      TEXT NOT NULL CHECK (market IN ('KR', 'US')),
   memo        TEXT NOT NULL DEFAULT '',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  source      TEXT NOT NULL DEFAULT 'manual',  -- manual | kiwoom(거래내역에서 자동으로 찾음)
-  ref         TEXT UNIQUE,                     -- 키움 거래 한 건을 한 번만 적도록
-  hidden      BOOLEAN NOT NULL DEFAULT false   -- 자동으로 찾은 걸 지우면 숨겨 둬요(다시 안 들어오게)
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- 잔고에 없는 관심종목의 현재가. 장중 2분마다 갱신
@@ -403,8 +404,12 @@ CREATE TABLE cash_flows (
   day         DATE NOT NULL,
   amount      NUMERIC(20, 2) NOT NULL,
   memo        TEXT NOT NULL DEFAULT '',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  source      TEXT NOT NULL DEFAULT 'manual',  -- manual | kiwoom(거래내역에서 자동으로 찾음)
+  ref         TEXT,                            -- 키움 거래 한 건을 한 번만 적도록
+  hidden      BOOLEAN NOT NULL DEFAULT false   -- 자동으로 찾은 걸 지우면 숨겨 둬요(다시 안 들어오게)
 );
+CREATE UNIQUE INDEX cash_flows_ref ON cash_flows (ref);
 
 -- 차트에 그린 지지·저항. 가격 기준이라 분·일·주·월봉 어디서나 보여요. high가 NULL이면 선, 있으면 구간.
 CREATE TABLE chart_levels (

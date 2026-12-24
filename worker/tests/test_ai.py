@@ -262,3 +262,28 @@ def test_cut_off_answers_are_errors_not_short_answers():
     claude = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"content": [{"type": "text", "text": "잘"}], "stop_reason": "max_tokens"})))
     with pytest.raises(ai.Truncated):
         ai.claude_text("s", "p", "k", "m", claude, 100)
+
+
+def test_quota_429_pauses_every_gemini_call(monkeypatch):
+    import httpx
+    from app import ai
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.path)
+        return httpx.Response(429, json={})
+
+    monkeypatch.setattr(ai, "_quota_until", 0.0)
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        ai.gemini_text("s", "p", "k", "gemini-flash-latest", http)
+    except ai.AiBusy:
+        pass
+    n = len(calls)
+    assert n >= 1 and ai._quota_until > 0
+    try:
+        ai.gemini_text("s", "p", "k", "gemini-flash-latest", http)
+    except ai.AiBusy as e:
+        assert "쉬는 중" in str(e)
+    assert len(calls) == n  # 잠깐 쉬는 동안은 아예 묻지 않아요
+    monkeypatch.setattr(ai, "_quota_until", 0.0)

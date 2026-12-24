@@ -87,9 +87,10 @@ def _days(ds: list[date]) -> str:
 
 
 def message(off: datetime, on: datetime, mornings: list[date], weeklies: list[date], blanks: int,
-            balance_at: datetime | None, fired: list[tuple[str, str]]) -> str:
-    """fired: 켜진 뒤 바로 울린 알림 [(종목, 'stop'|'target'|'custom')]"""
-    lines = ["🔌 PC가 다시 켜졌어요", f"{duration(off, on)} 꺼져 있었어요", f"{stamp(off)} → {stamp(on)}", "", "꺼져 있는 동안 못 한 것"]
+            balance_at: datetime | None, fired: list[tuple[str, str]], woke: bool = False) -> str:
+    """fired: 켜진 뒤 바로 울린 알림 [(종목, 'stop'|'target'|'custom')]. woke: 꺼진 게 아니라 절전(잠자기)에서 깨어남"""
+    head = ["💤 PC가 절전에서 깨어났어요", f"{duration(off, on)} 잠들어 있었어요"] if woke else ["🔌 PC가 다시 켜졌어요", f"{duration(off, on)} 꺼져 있었어요"]
+    lines = [*head, f"{stamp(off)} → {stamp(on)}", "", "꺼져 있는 동안 못 한 것"]
     if mornings:
         lines.append(f"· 아침 브리핑 {len(mornings)}번 ({_days(mornings)})")
     if weeklies:
@@ -110,24 +111,24 @@ def message(off: datetime, on: datetime, mornings: list[date], weeklies: list[da
 
 # ---------------------------------------------------------------- DB
 
-def on_start(conn: psycopg.Connection, now: datetime) -> None:
-    """켜질 때 한 번: 마지막 '살아 있어요' 시각과 벌어졌으면 보낼 글을 남겨요(보내기 전에 또 꺼져도 남아요)."""
+def on_start(conn: psycopg.Connection, now: datetime, woke: bool = False) -> None:
+    """켜질 때(또는 절전에서 깨어났을 때) 한 번: 마지막 '살아 있어요' 시각과 벌어졌으면 보낼 글을 남겨요(보내기 전에 또 꺼져도 남아요)."""
     last = _parse((db.get_setting(conn, HEART_KEY) or {}).get("at"))
     if last is None or now - last < GAP:
         return
     pending = db.get_setting(conn, PENDING_KEY) or {}
     off = _parse(pending.get("off")) or last
-    db.set_setting(conn, PENDING_KEY, {"off": off.isoformat(), "on": now.isoformat()})
+    db.set_setting(conn, PENDING_KEY, {"off": off.isoformat(), "on": now.isoformat(), "woke": woke and not pending})
     log.info("PC가 %s 꺼져 있었어요. 알림 시간에 텔레그램으로 알려요", duration(off, now))
 
 
-def compose(conn: psycopg.Connection, off: datetime, on: datetime) -> str:
+def compose(conn: psycopg.Connection, off: datetime, on: datetime, woke: bool = False) -> str:
     sent = lambda key: db.notice_sent(conn, key)
     balance_at = conn.execute(
         "SELECT max(synced_at) FROM (SELECT synced_at FROM account_summary UNION ALL SELECT synced_at FROM us_account_summary) s").fetchone()[0]
     fired = [(n, k) for n, k in conn.execute(
         "SELECT name, kind FROM alerts WHERE triggered_at >= %s ORDER BY triggered_at", (on,)).fetchall()]
-    return message(off, on, missed_mornings(off, on, sent), missed_weekly(off, on, sent), blank_days(off, on), balance_at, fired)
+    return message(off, on, missed_mornings(off, on, sent), missed_weekly(off, on, sent), blank_days(off, on), balance_at, fired, woke)
 
 
 def flush(cfg: Config, conn: psycopg.Connection, now: datetime, started: datetime) -> None:
@@ -141,7 +142,7 @@ def flush(cfg: Config, conn: psycopg.Connection, now: datetime, started: datetim
     if now - started < SETTLE:
         return
     if cfg.telegram_bot_token and cfg.telegram_chat_id:
-        if not telegram.deliver(cfg.telegram_bot_token, cfg.telegram_chat_id, compose(conn, off, on)):
+        if not telegram.deliver(cfg.telegram_bot_token, cfg.telegram_chat_id, compose(conn, off, on, bool(pending.get("woke")))):
             return
         log.info("PC 다시 켜짐 알림을 보냈어요")
     conn.execute("DELETE FROM app_settings WHERE key = %s", (PENDING_KEY,))
@@ -149,6 +150,7 @@ def flush(cfg: Config, conn: psycopg.Connection, now: datetime, started: datetim
 
 def loop(cfg: Config, db_conn, started: datetime) -> None:
     checked = False
+    prev: datetime | None = None
     while True:
         now = datetime.now(timezone.utc)
         try:
@@ -156,6 +158,11 @@ def loop(cfg: Config, db_conn, started: datetime) -> None:
             if not checked:
                 on_start(conn, started)
                 checked = True
+            elif prev and now - prev >= GAP:
+                # 1분마다 도는 줄이 한 시간 넘게 멈췄다 = 노트북이 절전(잠자기)했다가 깨어났어요. 프로그램은 그대로라 켜짐으로는 안 잡혀요.
+                on_start(conn, now, woke=True)
+                started = now
+            prev = now
             db.set_setting(conn, HEART_KEY, {"at": now.isoformat()})
             flush(cfg, conn, now, started)
         except Exception:

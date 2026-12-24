@@ -25,6 +25,7 @@ HISTORY_EMPTY_STOP = 12  # 열두 달 연속 체결이 없으면 더 옛날은 �
 HISTORY_ERROR_STOP = 3
 HISTORY_FLOOR = date(2010, 1, 1)
 CASH_DAYS = 40
+CASH_BACKFILL_KEY = "cash_backfilled"
 
 
 class FillsJob:
@@ -65,12 +66,22 @@ class FillsJob:
         self.cash(conn, today, "main")
 
     def cash(self, conn, today: date, account: str) -> None:
-        """최근 40일 이체 입금·출금을 찾아 수익 달력 손익에서 빼게 해요(예: 친구 몫을 빼서 보낸 돈)."""
+        """최근 40일 이체 입금·출금을 찾아 수익 달력 손익에서 빼게 해요(예: 친구 몫을 빼서 보낸 돈).
+        계좌마다 처음 한 번은 수익 달력 첫 기록 날까지 거슬러 올라가 받아요(40일보다 오래된 입출금도 빠지지 않게)."""
         try:
+            done = db.get_setting(conn, CASH_BACKFILL_KEY) or {}
+            days = CASH_DAYS
+            if not done.get(account):
+                first = db.first_asset_day(conn)
+                if first:
+                    days = max(days, (today - first).days + 1)
             moves = []
-            for start, end in fills.chunks(today - timedelta(days=CASH_DAYS), today):
+            for start, end in fills.chunks(today - timedelta(days=days), today):
                 moves += self.kiwoom.cash_moves(start, end, account)
             added = db.save_cash_moves(conn, moves)
+            if not done.get(account):
+                done[account] = True
+                db.set_setting(conn, CASH_BACKFILL_KEY, done)
             log.info("%s 입출금 확인: %d건(새로 %d건)", "ISA" if account == "isa" else "국내 계좌", len(moves), added)
         except Exception as e:
             log.warning("%s 입출금 가져오기 실패: %s", "ISA" if account == "isa" else "국내 계좌", e)

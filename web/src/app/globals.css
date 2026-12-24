@@ -1523,7 +1523,7 @@ text.deep-ref { stroke: none; }
 .lab-small { font-size: 0.8rem; }
 .lab-foot { margin: 14px 2px 0; line-height: 1.6; }
 .lab-grid { display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); gap: 14px; align-items: start; }
-.lab-left, .lab-right { display: grid; gap: 14px; min-width: 0; }
+.lab-left, .lab-right { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 .lab-builder { display: grid; gap: 8px; }
 .lab-builder h2, .lab-saved h2, .lab-res h2, .lab-trades h2, .lab-read h2, .lab-empty h2 { margin: 0; font-size: 1rem; }
 .lab-builder-head { gap: 10px; flex-wrap: wrap; }

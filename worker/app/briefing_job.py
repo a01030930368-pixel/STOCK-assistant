@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import psycopg
 
-from . import ai, asset_fill, books, briefing, db, hotnews, links, prep, prices, telegram, terms
+from . import ai, asset_fill, bets, books, briefing, db, hotnews, links, prep, prices, telegram, terms
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -62,8 +62,10 @@ class BriefingJob:
         today = local.date()
         for row in prep.due(conn, today):
             ticker, day = row[0], row[3]
-            key = f"prep:{ticker}:{day.isoformat()}"
-            if db.notice_sent(conn, key):
+            # 분기로 한 번만: 발표일이 바뀌어도(달력이 고쳐져도) 같은 분기 예습 노트·AI를 다시 만들지 않아요.
+            period = bets.target_period(bets.reported_periods(conn, ticker), today)
+            key = f"prep:{ticker}:{period}"
+            if db.notice_sent(conn, key) or db.notice_sent(conn, f"prep:{ticker}:{day.isoformat()}"):
                 continue
             if key not in self._prep:
                 self._prep[key] = prep.build(conn, row, today, self.ask, self.key, self.model, self.http)
@@ -71,8 +73,6 @@ class BriefingJob:
                 continue
             log.info("%s 실적 예습 노트를 보냈습니다", row[1])
             db.mark_notice(conn, key)
-            # 예전 '실적 예측 내기 3일 전' 알림은 이 글에 합쳤어요.
-            db.mark_notice(conn, f"bet-pre:{ticker}:{day}")
             self._prep.pop(key, None)
 
     def _evening(self, conn: psycopg.Connection, now: datetime) -> None:

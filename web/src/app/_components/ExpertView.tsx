@@ -46,10 +46,10 @@ export default function ExpertView({ data, ai, market, cur }: { data: ExpertData
               <div className="ex-range">
                 <div className="ex-track">
                   <i className="mean" style={{ left: `${rangePos(t.mean, range.low, range.high)}%` }} title="목표가 평균" />
-                  {cur && <i className="now" style={{ left: `${rangePos(cur, range.low, range.high)}%` }} title="지금 가격" />}
+                  {cur ? <i className="now" style={{ left: `${rangePos(cur, range.low, range.high)}%` }} title="지금 가격" /> : null}
                 </div>
                 <div className="ex-ends muted"><span>최저 {money(range.low, market)}</span><span>최고 {money(range.high, market)}</span></div>
-                <div className="ex-key muted"><span><i className="mean" />평균</span>{cur && <span><i className="now" />지금 {money(cur, market)}</span>}</div>
+                <div className="ex-key muted"><span><i className="mean" />평균</span>{cur ? <span><i className="now" />지금 {money(cur, market)}</span> : null}</div>
               </div>
             )}
           </div>

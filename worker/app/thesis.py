@@ -112,7 +112,8 @@ def sec_filings(ticker: str, cik: int, body: dict, since: date) -> list[Filing]:
             except ValueError:
                 continue
             word = "분기 보고서(10-Q)" if form == "10-Q" else f"연간 보고서({form})"
-            out.append(Filing(ticker, day, quarter_of(end), word, url, SEC_FORMS[form]))
+            # 회계연도가 다른 회사(엔비디아 10월 말 분기 끝)도 8-K·재무제표와 같은 달력 분기 이름으로
+            out.append(Filing(ticker, day, earnings.period_end_label(end), word, url, SEC_FORMS[form]))
     return out
 
 
@@ -325,6 +326,7 @@ class ThesisJob:
         self.estimated: dict[str, date] = {}  # 오늘 시장 예상치를 받아 본 종목
         self.key, self.model, self.ask = ai.text_asker(cfg)
         self.graded: dict[str, datetime] = {}  # 채점을 마지막으로 시도한 때(실패하면 한 시간 뒤 다시)
+        self._scan_fail: dict[str, tuple[int, datetime]] = {}  # 근거 붙이기 실패 (횟수, 다시 물을 때)
 
     @property
     def user_agent(self) -> str:
@@ -503,6 +505,9 @@ class ThesisJob:
                 break
             if not (fresh or ticker in forced or not last or now - last >= SCAN_GAP):
                 continue
+            fails, until = self._scan_fail.get(ticker, (0, None))
+            if until and now < until and ticker not in forced:
+                continue  # AI가 실패했으면 1·2·4…시간(최대 하루) 쉬었다가 다시 물어요(10분마다 무료 한도를 쓰지 않게)
             items = self.items(conn, ticker, market, since)
             theses = conn.execute(
                 """SELECT id, title, rule, ai, scanned_at IS NULL FROM study_theses
@@ -514,8 +519,10 @@ class ThesisJob:
                     text = self.ask(SCAN_SYSTEM, scan_prompt(name, [t[:3] for t in theses], items), self.key, self.model, self.http, 2048)
                     links, verdicts = parse_scan(text, {t[0] for t in theses}, items)
                 except Exception as e:
-                    log.warning("%s 가설 근거 붙이기 실패: %s", name, e)
+                    self._scan_fail[ticker] = (fails + 1, now + min(timedelta(hours=2 ** fails), timedelta(hours=24)))
+                    log.warning("%s 가설 근거 붙이기 실패, %d시간 뒤 다시 해요: %s", name, min(2 ** fails, 24), e)
                     continue
+                self._scan_fail.pop(ticker, None)
                 self.save_scan(conn, links, verdicts, {t[0]: t[3] for t in theses}, {t[0] for t in theses if t[4]})
             conn.execute("UPDATE study_theses SET scanned_at = %s WHERE ticker = %s AND status = ANY(%s) AND metric IS NULL", (now, ticker, list(OPEN)))
 

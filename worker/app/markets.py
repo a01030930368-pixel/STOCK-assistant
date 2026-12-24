@@ -62,7 +62,10 @@ def cnn_closes(body: dict) -> list[tuple[date, Decimal]]:
     out: dict[date, Decimal] = {}
     for p in (body.get("fear_and_greed_historical") or {}).get("data") or []:
         if p.get("x") is not None and p.get("y") is not None:
-            out[datetime.fromtimestamp(p["x"] / 1000, timezone.utc).astimezone(NY).date()] = round(Decimal(str(p["y"])), 1)
+            at = datetime.fromtimestamp(p["x"] / 1000, timezone.utc)
+            # 과거 점수는 그날 0시(UTC)로 와요. 뉴욕 시간으로 바꾸면 하루 앞 날짜가 되니 그대로 날짜로 써요.
+            day = at.date() if (at.hour, at.minute, at.second) == (0, 0, 0) else at.astimezone(NY).date()
+            out[day] = round(Decimal(str(p["y"])), 1)
     now = body.get("fear_and_greed") or {}
     if now.get("score") is not None and now.get("timestamp"):
         day = datetime.fromisoformat(str(now["timestamp"]).replace("Z", "+00:00")).astimezone(NY).date()
