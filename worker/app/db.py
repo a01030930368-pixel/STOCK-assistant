@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 
 from .alerts import Alert
 from .levels import Level
-from .calendar import Event
+from .calendar import Event, is_holiday
 from .kiwoom import Balance, Cash, UsBalance
 from .macro import Indicator
 from .research import Earnings, Financials, News
@@ -1416,9 +1416,9 @@ def earnings_eve(conn: psycopg.Connection, day) -> list[tuple[str, tuple]]:
 
 def us_settle_day(sold):
     """미국 주식을 판 돈이 키움 예수금에 들어오는 한국 날짜: 미국 다음 영업일(T+1)의 다음 날 아침.
-    (월요일 밤에 팔면 수요일, 금요일 밤에 팔면 화요일.) 미국 휴일은 따로 보지 않아요."""
+    (월요일 밤에 팔면 수요일, 금요일 밤에 팔면 화요일.) 미국 휴장일(크리스마스·새해 등)은 건너뛰어요."""
     nxt = sold + timedelta(days=1)
-    while nxt.weekday() >= 5:
+    while nxt.weekday() >= 5 or is_holiday("US", nxt):
         nxt += timedelta(days=1)
     return nxt + timedelta(days=1)
 
@@ -1449,18 +1449,20 @@ def fix_unsettled_history(conn: psycopg.Connection) -> None:
     """예전 기록 중 미국 주식 판 돈이 아직 안 들어와 빠져 있던 날을 한 번만 바로잡아요(그날 환율로)."""
     if get_setting(conn, "unsettled_fixed"):
         return
-    days = [d for (d,) in conn.execute("SELECT day FROM asset_history WHERE NOT estimated ORDER BY day").fetchall()]
-    for day in days:
-        pending = sum(v for _, v in unsettled_sells(conn, day))
-        if not pending:
-            continue
-        rate = conn.execute(
-            f"""SELECT COALESCE((SELECT rate FROM fx_daily WHERE day <= %s ORDER BY day DESC LIMIT 1), ({USD_KRW}))""",
-            (day,)).fetchone()[0]
-        if rate:
-            conn.execute("UPDATE asset_history SET total = total + %s WHERE day = %s",
-                         (Decimal(str(pending)) * Decimal(str(rate)), day))
-    set_setting(conn, "unsettled_fixed", True)
+    # 한 번에 끝내요. 중간에 끊기면 일부 날만 더해진 채 다시 처음부터 더해지는 일이 없게.
+    with conn.transaction():
+        days = [d for (d,) in conn.execute("SELECT day FROM asset_history WHERE NOT estimated ORDER BY day").fetchall()]
+        for day in days:
+            pending = sum(v for _, v in unsettled_sells(conn, day))
+            if not pending:
+                continue
+            rate = conn.execute(
+                f"""SELECT COALESCE((SELECT rate FROM fx_daily WHERE day <= %s ORDER BY day DESC LIMIT 1), ({USD_KRW}))""",
+                (day,)).fetchone()[0]
+            if rate:
+                conn.execute("UPDATE asset_history SET total = total + %s WHERE day = %s",
+                             (Decimal(str(pending)) * Decimal(str(rate)), day))
+        set_setting(conn, "unsettled_fixed", True)
 
 
 def asset_gap_inputs(conn: psycopg.Connection, since):
@@ -1576,6 +1578,16 @@ def briefing_holdings(conn: psycopg.Connection) -> list[tuple[str, str, float, f
 
 # ---------------------------------------------------------------- 텔레그램 명령
 
+def cash_flow_days(conn: psycopg.Connection, since) -> list[tuple]:
+    """[(날, 원)] 숨기지 않은 입금(+)·출금(−)"""
+    return [(d, float(v)) for d, v in conn.execute(
+        "SELECT day, sum(amount) FROM cash_flows WHERE NOT hidden AND day >= %s GROUP BY day ORDER BY day", (since,)).fetchall()]
+
+
+def first_asset_day(conn: psycopg.Connection):
+    return conn.execute("SELECT min(day) FROM asset_history").fetchone()[0]
+
+
 def save_cash_moves(conn: psycopg.Connection, moves) -> int:
     """키움에서 찾은 입출금을 한 번씩만 적어요. 사람이 지운 것(hidden)은 그대로 둬요."""
     added = 0
@@ -1583,7 +1595,22 @@ def save_cash_moves(conn: psycopg.Connection, moves) -> int:
         cur = conn.execute("""INSERT INTO cash_flows (day, amount, memo, source, ref) VALUES (%s, %s, %s, 'kiwoom', %s)
                               ON CONFLICT (ref) DO NOTHING""", (m.day, m.amount, m.label, m.ref))
         added += cur.rowcount
+    dedupe_cash_flows(conn)
     return added
+
+
+def dedupe_cash_flows(conn: psycopg.Connection) -> None:
+    """같은 돈이 두 번 빠지지 않게 정리해요.
+    - 예전에 손으로 적은 입출금과 같은 날(±1일)·같은 금액의 키움 기록이 있으면 손으로 적은 쪽을 숨겨요.
+    - 내 일반 계좌 ↔ ISA 사이에 옮긴 돈(같은 날, 한쪽 출금·다른 쪽 입금, 같은 금액)은 내 돈 전체가 그대로라 둘 다 숨겨요."""
+    conn.execute("""UPDATE cash_flows m SET hidden = true
+                    WHERE m.source = 'manual' AND NOT m.hidden AND EXISTS (
+                      SELECT 1 FROM cash_flows k WHERE k.source = 'kiwoom' AND NOT k.hidden
+                        AND k.amount = m.amount AND abs(k.day - m.day) <= 1)""")
+    conn.execute("""UPDATE cash_flows a SET hidden = true
+                    WHERE a.source = 'kiwoom' AND NOT a.hidden AND EXISTS (
+                      SELECT 1 FROM cash_flows b WHERE b.source = 'kiwoom' AND b.id <> a.id AND b.day = a.day
+                        AND b.amount = -a.amount AND split_part(b.ref, ':', 2) <> split_part(a.ref, ':', 2))""")
 
 
 def save_fills(conn: psycopg.Connection, fills) -> None:

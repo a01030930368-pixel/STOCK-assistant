@@ -7,6 +7,7 @@ type HoldingRow = { market: Market; ticker: string; name: string; quantity: stri
 
 // 키움 체결 전부(숨긴 것 포함, 수량을 맞추려면 다 있어야 해요)에 그날 적은 일지를 붙이고,
 // 체결이 없는 일지(손으로만 적은 매매)는 따로 한 장으로 넣습니다.
+// ISA 체결로 쓴 일지('isa:' 키)는 빼요. 일기장은 일반 계좌 책장이라, 넣으면 ISA 손익이 수익 달력에서 두 번 잡혀요.
 export async function loadBooks(): Promise<Book[]> {
   const fills = await query<FillRow>(
     `SELECT fill_key AS key, market, to_char(trade_date, 'YYYY-MM-DD') AS day, fill_time AS time, ticker,
@@ -15,10 +16,10 @@ export async function loadBooks(): Promise<Book[]> {
   ).catch(() => [] as FillRow[]);
   const entries = await query<EntryRow>(
     `SELECT b.id, 'buy' AS side, b.fill_key, p.market, p.ticker, p.name, to_char(b.trade_date, 'YYYY-MM-DD') AS day, b.quantity, b.price, b.reason AS note
-       FROM buy_entries b JOIN positions p ON p.id = b.position_id
+       FROM buy_entries b JOIN positions p ON p.id = b.position_id WHERE b.fill_key IS NULL OR b.fill_key NOT LIKE 'isa:%'
      UNION ALL
      SELECT s.id, 'sell', s.fill_key, p.market, p.ticker, p.name, to_char(s.trade_date, 'YYYY-MM-DD'), s.quantity, s.price, s.lesson
-       FROM sell_entries s JOIN positions p ON p.id = s.position_id
+       FROM sell_entries s JOIN positions p ON p.id = s.position_id WHERE s.fill_key IS NULL OR s.fill_key NOT LIKE 'isa:%'
      ORDER BY 1`,
   );
   const holdings = await query<HoldingRow>("SELECT market, ticker, name, quantity, avg_price, pnl_pct FROM holdings");
