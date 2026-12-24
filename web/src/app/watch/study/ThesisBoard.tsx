@@ -307,7 +307,7 @@ function GradedPanel({ review, cards, onDone }: { review: Review; cards: GradeCa
       id: review.id, memo: review.memo,
       items: cards.map((c) => ({
         thesis: c.thesis, title: c.title, before: STATUS_WORD[c.prev], now: c.evidence.join(" · ").slice(0, 120),
-        ai: VERDICT_WORD[c.verdict], aiStatus: c.verdict, mine: verdictStatus(picks[c.thesis], c.status),
+        ai: VERDICT_WORD[c.verdict], aiStatus: c.verdict, mine: verdictStatus(picks[c.thesis], isOpen(c.status) ? c.status : c.prev),
       })),
     });
     setBusy(false);

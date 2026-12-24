@@ -83,3 +83,9 @@ def test_cnn_fear_greed_rows():
     body = {"fear_and_greed": {"score": 61.857, "rating": "greed", "timestamp": "2026-10-26T14:30:00+00:00"},
             "fear_and_greed_historical": {"data": [{"x": x, "y": 55.2, "rating": "neutral"}]}}
     assert markets.cnn_closes(body) == [(date(2026, 10, 23), Decimal("55.2")), (date(2026, 10, 26), Decimal("61.9"))]
+
+
+def test_cnn_midnight_utc_points_keep_their_date():
+    x = datetime(2026, 10, 22, tzinfo=timezone.utc).timestamp() * 1000  # 과거 점수는 그날 0시(UTC)로 와요
+    body = {"fear_and_greed_historical": {"data": [{"x": x, "y": 40.0}]}}
+    assert markets.cnn_closes(body) == [(date(2026, 10, 22), Decimal("40.0"))]

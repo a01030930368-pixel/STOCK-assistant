@@ -85,6 +85,9 @@ class LiveQuotes:
 
     def run_once(self, conn: psycopg.Connection, now: datetime | None = None) -> int:
         now = now or datetime.now(timezone.utc)
+        # 일주일 넘게 안 본 종목 줄은 지워요(종목 화면을 한 번 열 때마다 하나씩 쌓여요). 다시 열면 화면이 새로 만들어요.
+        conn.execute("""DELETE FROM app_settings WHERE key LIKE 'live:%%' AND value ? 'seen'
+                        AND (value->>'seen')::timestamptz < %s""", (now - timedelta(days=7),))
         rows = conn.execute("SELECT key, value FROM app_settings WHERE key LIKE 'live:%'").fetchall()
         mono = time.monotonic()
         done = 0

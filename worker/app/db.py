@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import psycopg
@@ -1828,12 +1828,13 @@ def save_sector_daily(conn: psycopg.Connection, market: str, code: str, closes: 
 
 
 def save_market_intraday(conn: psycopg.Connection, code: str, bars: list, keep_days: int = 10) -> None:
-    """매크로 지수의 15분 봉(1일·3일·1주 차트용). 열흘 넘은 건 지워요."""
+    """매크로 지수의 15분 봉(1일·3일·1주 차트용). 열흘 넘은 건 적지 않고(받은 한 달 치를 다 적었다 지우지 않게), 남은 것도 지워요."""
+    since = datetime.now(timezone.utc) - timedelta(days=keep_days)
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO market_intraday (code, at, close) VALUES (%s, %s, %s)
                ON CONFLICT (code, at) DO UPDATE SET close = EXCLUDED.close""",
-            [(code, t, c) for t, c in bars],
+            [(code, t, c) for t, c in bars if t >= since],
         )
     conn.execute("DELETE FROM market_intraday WHERE code = %s AND at < now() - make_interval(days => %s)", (code, keep_days))
 
