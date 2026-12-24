@@ -158,6 +158,10 @@ CREATE TABLE stock_news (
   ai            JSONB, -- AI 정리 {points, tone, important, why, dup}(worker/app/news_ai.py)
   PRIMARY KEY (ticker, url)
 );
+CREATE INDEX stock_news_ticker_time ON stock_news (ticker, published_at DESC);
+CREATE INDEX stock_news_time ON stock_news (published_at);
+CREATE INDEX stock_news_url ON stock_news (url);
+CREATE INDEX stock_news_real_url ON stock_news (real_url);
 
 -- 종목 '전문가' 탭: 투자의견 수·목표가·최근 리포트(data)와 AI 찬성 vs 걱정(ai). worker/app/experts.py
 CREATE TABLE analyst_views (

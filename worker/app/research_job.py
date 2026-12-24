@@ -1,5 +1,6 @@
 """종목 정보 수집 일정. 뉴스는 1시간, 실적·재무는 12시간마다 모읍니다."""
 import logging
+import threading
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -32,6 +33,7 @@ class ResearchJob:
         self.tried_prices: dict[str, datetime] = {}
         self.ir_seen: dict = {}
         self.tried_study: set[str] = set()
+        self._news_thread: threading.Thread | None = None
 
     @property
     def user_agent(self) -> str:
@@ -41,7 +43,7 @@ class ResearchJob:
         now = now or datetime.now(timezone.utc)
         if self.last_news is None or now - self.last_news >= NEWS_EVERY:
             self.last_news = now
-            self._news(conn, now)
+            self._news_in_background(conn, now)
         if self.last_fundamentals is None or now - self.last_fundamentals >= FUNDAMENTALS_EVERY:
             self.last_fundamentals = now
             self._refresh_codes(now)
@@ -55,6 +57,26 @@ class ResearchJob:
         # 잔고가 비어 있을 때(키움 조회 전) 지우면 안 되므로, 잔고를 받아 온 뒤에만 정리합니다.
         if db.balance_synced(conn):
             db.prune_calendar(conn)
+
+    def _news_in_background(self, conn: psycopg.Connection, now: datetime) -> None:
+        """뉴스·AI 요약·전문가 의견은 몇 분씩 걸려요. 따로 돌려서 공시 알림·브리핑 같은 다른 일이 밀리지 않게 해요.
+        DB 연결은 따로 열어요(한 연결을 두 줄이 같이 쓰면 안 돼요). 지난번 것이 아직 돌고 있으면 이번은 건너뛰어요."""
+        url = getattr(self.cfg, "database_url", "")
+        if not url:
+            self._news(conn, now)
+            return
+        if self._news_thread and self._news_thread.is_alive():
+            return
+
+        def work():
+            try:
+                with psycopg.connect(url, autocommit=True, options="-c timezone=Asia/Seoul") as own:
+                    self._news(own, now)
+            except Exception:
+                log.exception("뉴스 수집 실패, 다음 시간에 다시 해요")
+
+        self._news_thread = threading.Thread(target=work, name="news", daemon=True)
+        self._news_thread.start()
 
     def _try(self, what: str, fn) -> None:
         # 한 종목·한 출처가 실패해도 나머지는 계속 모읍니다.
@@ -79,6 +101,7 @@ class ResearchJob:
                 # 키움이 주는 한글 이름(예: 아이온큐)으로 국내 언론 기사도 같이 찾습니다.
                 if not translate.needs_translation(name):
                     self._try(f"{name} 국내 기사", lambda: db.save_news(conn, research.google_news(ticker, name, self.http)))
+        self._try("오래된 뉴스 정리", lambda: db.prune_news(conn))
         self._translate(conn)
         # 진짜 기사 주소(번역 창에서 열리게)와 한국어 3줄 요약·중요 표시
         self._try("뉴스 진짜 주소 찾기", lambda: news_ai.resolve_urls(conn, self.http))

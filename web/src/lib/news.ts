@@ -10,16 +10,17 @@ export const readerUrl = (url: string) => `/news/read?u=${encodeURIComponent(url
 
 // AI 요약이 아직 없을 때(Gemini 한도 초과 등) 제목만 보고 고르는 '중요' 기준.
 const RULES: [RegExp, string][] = [
-  [/\b(earnings|revenue|quarterly results|Q[1-4] (results|loss|profit)|guidance|outlook|forecast)\b|실적|매출|영업이익|가이던스/i, "실적"],
-  [/\b(acquir\w*|acquisition|merger|buyout|takeover)\b|인수|합병/i, "인수·합병"],
-  [/\b(contract|deal|partnership|agreement|collaborat\w*)\b|수주|계약|제휴|협약|공급/i, "계약·제휴"],
-  [/\b(upgrade[sd]?|downgrade[sd]?|price target|initiates?|reiterates?|rating)\b|목표가|투자의견/i, "증권사 의견"],
-  [/\b(lawsuit|sues?|sued|probe|investigation|SEC|FDA|DOJ|antitrust|recall)\b|소송|제재|조사|리콜/i, "소송·규제"],
-  [/\b(offering|buyback|repurchase|dividend|stock split)\b|유상증자|자사주|배당|액면분할/i, "주주·자금"],
-  [/\b(CEO|CFO|chief executive|resign\w*|steps down|appoint\w*)\b|대표이사|사임|선임/i, "경영진"],
-  [/\b(launch\w*|unveil\w*|announce[sd]? (new|first)|breakthrough|milestone)\b|신제품|출시|개발 성공/i, "신제품·기술"],
+  [/\b(earnings|quarterly results|Q[1-4] (results|loss|profit|revenue)|guidance)\b|실적 발표|잠정 실적|영업이익|가이던스/i, "실적"],
+  [/\b(acquir(es|ed|e)|acquisition|merger|buyout|takeover)\b|인수|합병/i, "인수·합병"],
+  [/\b(contract|partnership)\b|수주|공급 계약|단일판매|제휴/i, "계약·제휴"],
+  [/\b(upgrade[sd]?|downgrade[sd]?|price target)\b|목표가|투자의견/i, "증권사 의견"],
+  [/\b(lawsuit|sues?|sued|probe|antitrust|recall)\b|SEC (charges|probe)|FDA (approv\w*|reject\w*)|소송|제재|리콜/i, "소송·규제"],
+  [/\b(stock offering|buyback|repurchase|stock split)\b|유상증자|자사주|액면분할/i, "주주·자금"],
+  [/\b(CEO|CFO|chief executive)\b.*\b(resign\w*|steps? down|appoint\w*|names?|out)\b|대표이사 (사임|선임|교체)/i, "경영진"],
+  [/\b(unveil\w*|breakthrough)\b|신제품|개발 성공/i, "신제품·기술"],
 ];
-const NOT_NEWS = /\b(\d+ (stocks?|reasons|things)|stocks? to (buy|watch|sell)|should you|better buy|is it (too late|time)|what to know|here'?s why)\b|추천주|관련주/i;
+// 여러 종목을 늘어놓은 글·시황·추천 글은 제목 규칙으로 고르지 않아요.
+const NOT_NEWS = /\b(\d+ (stocks?|reasons|things)|stocks? to (buy|watch|sell)|should you|better buy|is it (too late|time)|what to know|here'?s why|stock market today|futures|dow jones|s&p 500|nasdaq (rises|falls|closes)|top (gainers|losers)|why .* (stock|shares) (is|are) (up|down|moving))\b|추천주|관련주|특징주|마감 시황|증시|코스피|코스닥 (상승|하락|마감)|외국인 (순매수|순매도) 상위/i;
 
 export function ruleWhy(title: string): string | null {
   if (NOT_NEWS.test(title)) return null;
@@ -33,9 +34,27 @@ export function importance(n: { title: string; ai: NewsAi | null }): string | nu
   return ruleWhy(n.title);
 }
 
-// '중요' 탭: AI가 중요하다고 본 것(같은 사건의 뒤 기사는 빼요). AI가 아직 안 본 기사는 제목 규칙으로.
+const words = (t: string) => new Set(t.toLowerCase().replace(/<[^>]+>|[^\p{L}\p{N} ]/gu, " ").split(/\s+/).filter((w) => w.length > 1));
+
+/** 제목 낱말이 60% 넘게 겹치면 같은 사건으로 봐요(여러 언론이 같은 소식을 낸 것). */
+export function sameStory(a: string, b: string): boolean {
+  const x = words(a), y = words(b);
+  if (!x.size || !y.size) return false;
+  let both = 0;
+  for (const w of x) if (y.has(w)) both++;
+  return both / Math.min(x.size, y.size) > 0.6;
+}
+
+// '중요' 탭: AI가 중요하다고 본 것(같은 사건의 뒤 기사는 빼요). AI가 아직 안 본 기사는 제목 규칙으로 고르고,
+// 이미 고른 기사와 제목이 거의 같으면 빼요(목록은 최신순이라 가장 최근 기사가 남아요).
 export function importantOnly<T extends { title: string; ai: NewsAi | null }>(items: T[]): T[] {
-  return items.filter((n) => importance(n) !== null);
+  const out: T[] = [];
+  for (const n of items) {
+    if (importance(n) === null) continue;
+    if (!n.ai && out.some((m) => sameStory(m.title, n.title))) continue;
+    out.push(n);
+  }
+  return out;
 }
 
 // AI가 아직 안 본 기사의 호재·악재를 제목 단어로 짐작해요. 둘 다 걸리면 중립.

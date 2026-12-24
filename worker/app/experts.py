@@ -408,6 +408,7 @@ def refresh(conn: psycopg.Connection, http: httpx.Client, finnhub_key: str, ask,
             except Exception as e:
                 log.warning("%s 찬성·걱정 정리 실패: %s", name, e)
                 sig = None  # 다음에 다시 시도
+                ai = old[1] if old else None  # 그동안은 예전 정리를 그대로 보여 줘요(지우지 않게)
         conn.execute(
             """INSERT INTO analyst_views (ticker, market, data, ai, sig, updated_at) VALUES (%s, %s, %s, %s, %s, %s)
                ON CONFLICT (ticker) DO UPDATE SET market = EXCLUDED.market, data = EXCLUDED.data, ai = EXCLUDED.ai,

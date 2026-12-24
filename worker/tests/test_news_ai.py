@@ -8,13 +8,28 @@ def test_needs_resolve():
     assert not news_ai.needs_resolve("https://finance.yahoo.com/news/x.html")
 
 
-def test_resolve_follows_redirects():
+def test_resolve_follows_redirects(monkeypatch):
+    monkeypatch.setattr(news_ai, "public_url", lambda url: True)
+
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.host == "finnhub.io":
             return httpx.Response(302, headers={"Location": "https://finance.yahoo.com/news/nvda-123.html"})
         return httpx.Response(200, text="<html></html>")
     http = httpx.Client(transport=httpx.MockTransport(handler))
     assert news_ai.resolve("https://finnhub.io/api/news?id=abc", http) == "https://finance.yahoo.com/news/nvda-123.html"
+
+
+def test_internal_addresses_are_not_followed(monkeypatch):
+    assert not news_ai.public_url("http://127.0.0.1:3000/")
+    assert not news_ai.public_url("http://192.168.0.1/")
+    assert not news_ai.public_url("http://100.64.1.2/")  # Tailscale
+    assert not news_ai.public_url("http://localhost/")
+    assert not news_ai.public_url("file:///etc/passwd")
+    assert news_ai.public_url("http://8.8.8.8/")
+    import pytest
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(302, headers={"Location": "http://192.168.0.1/admin"})))
+    with pytest.raises(ValueError):
+        news_ai.get_public("http://8.8.8.8/x", http, {})
 
 
 def test_article_text():
@@ -99,7 +114,7 @@ def test_summarize_asks_once_for_all_tickers(monkeypatch):
         return json.dumps({"items": [{"n": 1, "points": ["a"], "tone": "good", "important": True, "why": "실적", "same": 0},
                                      {"n": 2, "points": ["b"], "tone": "bad", "important": False, "why": "", "same": 1}]})
 
-    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now: ["IONQ", "UBER"])
+    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now, limit=6: ["IONQ", "UBER"])
     monkeypatch.setattr(news_ai, "fetch_body", lambda url, http: "")
     monkeypatch.setattr(news_ai, "_busy_until", None)
     conn = _FakeNewsConn()
@@ -120,7 +135,7 @@ def test_summarize_stops_for_an_hour_on_quota(monkeypatch):
         raise RuntimeError("gemini-flash-latest 429, gemini-pro-latest 429")
 
     now = datetime(2026, 12, 23, 15, tzinfo=timezone.utc)
-    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now: ["IONQ", "UBER", "INTC"])
+    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now, limit=6: ["IONQ", "UBER", "INTC"])
     monkeypatch.setattr(news_ai, "fetch_body", lambda url, http: "")
     monkeypatch.setattr(news_ai, "_busy_until", None)
     news_ai._failed.clear()
@@ -130,4 +145,27 @@ def test_summarize_stops_for_an_hour_on_quota(monkeypatch):
     assert len(asked) == 1  # 한 시간 안에는 묻지 않아요
     news_ai.summarize(_FakeNewsConn(), None, ask, "k", "m", now + timedelta(minutes=61))
     assert len(asked) == 2
+    news_ai._failed.clear()
+
+
+def test_summarize_leaves_missing_items_for_later_and_shrinks_on_broken_answer(monkeypatch):
+    from datetime import datetime, timezone
+    import json
+
+    def ask(system, prompt, key, model, http, max_tokens):
+        return json.dumps({"items": [{"n": 1, "points": ["a"], "tone": "good", "important": True, "why": "실적", "same": 0}]})
+
+    monkeypatch.setattr(news_ai, "pick_tickers", lambda conn, now, limit=6: ["IONQ", "UBER"])
+    monkeypatch.setattr(news_ai, "fetch_body", lambda url, http: "")
+    monkeypatch.setattr(news_ai, "_busy_until", None)
+    monkeypatch.setattr(news_ai, "_batch", 6)
+    conn = _FakeNewsConn()
+    news_ai.summarize(conn, None, ask, "k", "m", datetime(2026, 12, 23, tzinfo=timezone.utc))
+    assert [p[1] for p in conn.updates] == ["IONQ"]  # 빠진 UBER 기사는 빈 요약으로 막지 않아요
+
+    news_ai._failed.clear()
+    conn = _FakeNewsConn()
+    assert news_ai.summarize(conn, None, lambda *a: '{"items": [{"n": 1, "poi', "k", "m",
+                             datetime(2026, 12, 23, tzinfo=timezone.utc)) == 0
+    assert conn.updates == [] and news_ai._batch == 3
     news_ai._failed.clear()

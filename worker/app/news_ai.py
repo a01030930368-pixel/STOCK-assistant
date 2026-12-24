@@ -6,8 +6,10 @@
 - 결과는 stock_news.ai {points, tone, important, why, dup}. 화면 '중요' 탭은 important이면서 dup이 아닌 것만 보여 줘요.
 """
 import html as htmllib
+import ipaddress
 import logging
 import re
+import socket
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -46,10 +48,39 @@ def needs_resolve(url: str) -> bool:
     return any(r in url for r in REDIRECTORS)
 
 
+def public_url(url: str) -> bool:
+    """공용 인터넷 주소만 열어요. 기사 주소가 집 안 주소(공유기·PC·Tailscale)로 넘어가면 따라가지 않아요."""
+    try:
+        u = httpx.URL(url)
+        if u.scheme not in ("http", "https") or not u.host or u.host == "localhost":
+            return False
+        infos = socket.getaddrinfo(u.host, u.port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except (OSError, ValueError, httpx.InvalidURL):
+        return False
+    return bool(infos) and all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos)
+
+
+def get_public(url: str, http: httpx.Client, headers: dict, hops: int = 5, body: bool = True) -> httpx.Response:
+    """다른 주소로 넘기면 한 번씩 공용 주소인지 보고 따라가요. body=False면 본문은 받지 않아요."""
+    for _ in range(hops + 1):
+        if not public_url(url):
+            raise ValueError("집 안(내부) 주소는 열지 않아요")
+        res = http.send(http.build_request("GET", url, headers=headers, timeout=10), stream=True, follow_redirects=False)
+        try:
+            if res.is_redirect and res.headers.get("location"):
+                url = str(res.url.join(res.headers["location"]))
+                continue
+            if body:
+                res.read()
+            return res
+        finally:
+            res.close()
+    raise ValueError("다른 주소로 너무 많이 넘겨요")
+
+
 def resolve(url: str, http: httpx.Client) -> str:
     """중간 주소를 따라가 진짜 기사 주소를 돌려줘요. 본문은 받지 않아요."""
-    with http.stream("GET", url, follow_redirects=True, headers={"User-Agent": BROWSER_UA}, timeout=10) as res:
-        return str(res.url)
+    return str(get_public(url, http, {"User-Agent": BROWSER_UA}, body=False).url)
 
 
 # ---------------------------------------------------------------- 본문
@@ -77,7 +108,7 @@ def article_text(page: str, limit: int = BODY_MAX) -> str:
 def fetch_body(url: str, http: httpx.Client) -> str:
     if "news.google.com" in url:
         return ""  # 구글 뉴스 주소는 화면(자바스크립트)으로만 넘어가요
-    res = http.get(url, follow_redirects=True, headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9,ko;q=0.8"}, timeout=10)
+    res = get_public(url, http, {"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9,ko;q=0.8"})
     if res.status_code != 200 or "html" not in res.headers.get("content-type", "html"):
         return ""
     return article_text(res.text)
@@ -154,6 +185,8 @@ FAIL_WAIT = timedelta(hours=2)  # 요약이 실패한 종목은 잠깐 쉬고 �
 _failed: dict[str, datetime] = {}
 BUSY_WAIT = timedelta(hours=1)  # Gemini가 429(사용 한도)면 남은 종목도 똑같이 실패하니 한 시간 쉬어요
 _busy_until: datetime | None = None
+MAX_TOKENS = 16384  # 생각하는 모델은 생각도 이 안에 들어가요. 모자라면 답이 잘려 통째로 실패해요
+_batch = TICKERS_PER_RUN  # 답이 깨지면(잘림 등) 다음엔 종목 수를 반으로 줄여 물어요. 잘 되면 하나씩 다시 늘려요
 
 
 def pick_tickers(conn: psycopg.Connection, now: datetime, limit: int = TICKERS_PER_RUN) -> list[str]:
@@ -175,14 +208,14 @@ def pick_tickers(conn: psycopg.Connection, now: datetime, limit: int = TICKERS_P
 
 def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now: datetime | None = None) -> int:
     """요약 안 된 최근 기사가 있는 종목부터 몇 종목만. 여러 종목의 새 기사를 AI에게 한 번에 묶어 물어요(한 시간에 한 번)."""
-    global _busy_until
+    global _busy_until, _batch
     if not ask:
         return 0
     now = now or datetime.now(timezone.utc)
     if _busy_until and now < _busy_until:
         return 0
     groups: list[tuple[str, str, list[dict]]] = []
-    for ticker in pick_tickers(conn, now):
+    for ticker in pick_tickers(conn, now, _batch):
         name = (conn.execute(
             """SELECT name FROM (SELECT name FROM holdings WHERE ticker = %s UNION ALL SELECT name FROM watchlist WHERE ticker = %s
                  UNION ALL SELECT name FROM study_notes WHERE ticker = %s UNION ALL SELECT name FROM isa_holdings WHERE ticker = %s) x LIMIT 1""",
@@ -210,7 +243,9 @@ def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now
         return 0
     flat = [(ticker, it) for ticker, _, items in groups for it in items]
     try:
-        got = parse(ask(SYSTEM, prompt([(name, items) for _, name, items in groups]), key, model, http, 8192), len(flat))
+        got = parse(ask(SYSTEM, prompt([(name, items) for _, name, items in groups]), key, model, http, MAX_TOKENS), len(flat))
+        if not got:
+            raise ValueError("AI 답이 비었거나 잘렸어요")
     except Exception as e:
         for ticker, _, _ in groups:
             _failed[ticker] = now
@@ -219,12 +254,16 @@ def summarize(conn: psycopg.Connection, http: httpx.Client, ask, key, model, now
             _busy_until = now + BUSY_WAIT
             log.warning("Gemini 사용 한도가 차서 뉴스 요약을 한 시간 쉬어요")
         else:
-            log.warning("뉴스 요약 실패, 나중에 다시 해요: %s", e)
+            _batch = max(1, _batch // 2)
+            log.warning("뉴스 요약 실패, 다음엔 %d종목씩 다시 해요: %s", _batch, e)
         return 0
+    _batch = min(TICKERS_PER_RUN, _batch + 1)
     for n, (ticker, it) in enumerate(flat, 1):
         if it.get("old"):
             continue
-        g = got.get(n) or {"points": [], "tone": "neutral", "important": False, "why": "", "same": 0}
+        g = got.get(n)
+        if g is None:
+            continue  # AI가 빠뜨린 기사는 비워 두고 다음에 다시 물어요(빈 요약으로 막아 두지 않게)
         same = g.pop("same", 0)
         # 같은 사건은 같은 회사 기사끼리만
         dup = flat[same - 1][1]["url"] if same and flat[same - 1][0] == ticker else None

@@ -54,3 +54,19 @@ describe("뉴스", () => {
     expect(translatedParagraphs({})).toBeNull();
   });
 });
+
+describe("제목 규칙 다듬기", () => {
+  it("시황·특징주는 중요로 안 골라요", () => {
+    expect(ruleWhy("[특징주] 삼성전자, 실적 발표 앞두고 상승")).toBeNull();
+    expect(ruleWhy("Stock market today: Dow, S&P 500 rise as Nvidia earnings loom")).toBeNull();
+    expect(ruleWhy("Nvidia Q3 results beat estimates")).toBe("실적");
+  });
+  it("같은 소식을 여러 언론이 내면 하나만 남겨요", () => {
+    const items = [
+      { title: "IonQ wins $50 million contract with US Air Force", ai: null },
+      { title: "IonQ wins $50M contract with U.S. Air Force", ai: null },
+      { title: "IonQ announces CEO Peter Chapman steps down", ai: null },
+    ];
+    expect(importantOnly(items).map((n) => n.title)).toEqual([items[0].title, items[2].title]);
+  });
+});

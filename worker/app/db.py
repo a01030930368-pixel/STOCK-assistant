@@ -683,6 +683,11 @@ MIGRATIONS = [
     "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS ref TEXT",
     "ALTER TABLE cash_flows ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT false",
     "CREATE UNIQUE INDEX IF NOT EXISTS cash_flows_ref ON cash_flows (ref)",
+    # 뉴스를 1년 치 쌓아서 찾기 빠르게(종목별 최신순, 기사 읽기 화면의 주소 확인, 오래된 것 지우기)
+    "CREATE INDEX IF NOT EXISTS stock_news_ticker_time ON stock_news (ticker, published_at DESC)",
+    "CREATE INDEX IF NOT EXISTS stock_news_time ON stock_news (published_at)",
+    "CREATE INDEX IF NOT EXISTS stock_news_url ON stock_news (url)",
+    "CREATE INDEX IF NOT EXISTS stock_news_real_url ON stock_news (real_url)",
     # 앱 안 기사 화면에서 AI가 다듬은 한국어 번역(한 번 다듬은 기사는 다시 AI를 부르지 않아요).
     """CREATE TABLE IF NOT EXISTS news_reads (
          url TEXT PRIMARY KEY,
@@ -857,7 +862,10 @@ def save_news(conn: psycopg.Connection, items: list[News]) -> None:
                  summary_ko = CASE WHEN stock_news.summary = EXCLUDED.summary THEN stock_news.summary_ko END""",
             (n.ticker, n.url, n.title, n.source, n.published_at, n.summary),
         )
-    # '중요' 탭에 지난 소식도 모아 보여 주려고 1년 동안 남겨 둬요.
+
+
+def prune_news(conn: psycopg.Connection) -> None:
+    """'중요' 탭에 지난 소식도 모아 보여 주려고 1년 동안 남겨 둬요. 한 시간에 한 번만 지워요(종목마다 지우면 느려져요)."""
     conn.execute("DELETE FROM stock_news WHERE published_at < now() - interval '365 days'")
     conn.execute("DELETE FROM news_reads WHERE created_at < now() - interval '365 days'")
 
