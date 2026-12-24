@@ -44,7 +44,7 @@ export const gaugePos = (pct: number) => 50 + Math.max(-45, Math.min(45, pct * 5
 
 export function title(r: Pick<Report, "period" | "market">): string {
   const q = r.period.slice(5);
-  return r.market === "KR" ? `${q}분기 잠정 실적` : `${q}분기 실적 · 회계연도 ${r.period.slice(2, 4)}년`;
+  return r.market === "KR" ? `${q}분기 잠정 실적` : `${r.period.slice(2, 4)}년 ${q}분기 실적`;
 }
 
 export { money, quarterLabel };

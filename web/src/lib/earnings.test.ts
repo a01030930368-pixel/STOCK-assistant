@@ -19,6 +19,6 @@ describe("earnings", () => {
   });
   it("titles KR and US periods", () => {
     expect(title({ period: "2026Q3", market: "KR" })).toBe("3분기 잠정 실적");
-    expect(title({ period: "2027Q3", market: "US" })).toBe("3분기 실적 · 회계연도 27년");
+    expect(title({ period: "2027Q3", market: "US" })).toBe("27년 3분기 실적");
   });
 });

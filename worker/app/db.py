@@ -700,6 +700,82 @@ MIGRATIONS = [
 def migrate(conn: psycopg.Connection) -> None:
     for statement in MIGRATIONS:
         conn.execute(statement)
+    relabel_us_periods(conn)
+
+
+US_TICKER = "ticker ~ '^[A-Z]'"
+
+
+def _shift(period: str, n: int) -> str:
+    i = int(period[:4]) * 4 + int(period[5:]) - 1 + n
+    return f"{i // 4}Q{i % 4 + 1}"
+
+
+def _relabel(conn, table: str, key: str, rows: list[tuple], set_extra: str = "", unique: bool = True, mine: str = "") -> None:
+    """rows: [(티커, 키 값, 옛 분기, 새 분기)]. 바꾸는 중 이름이 겹치지 않게 임시 이름을 거쳐요.
+    같은 종목에 새 분기가 이미 있으면 옛 줄을 지워요. set_extra: 같이 바꿀 칸(예: "id = %(ticker)s || ':' || %(new)s")."""
+    rows = [r for r in rows if r[3] and r[2] != r[3]]
+    temps = []
+    for n, (t, kv, old, new) in enumerate(rows):
+        temp = f"~{n}"
+        conn.execute(f"UPDATE {table} SET period = %s WHERE {key} = %s AND period = %s", (temp, kv, old))
+        temps.append((t, temp, new))
+    for t, temp, new in temps:
+        if unique and conn.execute(f"SELECT 1 FROM {table} WHERE ticker = %s AND period = %s", (t, new)).fetchone():
+            # 둘 중 내가 적은 게 있는 쪽(mine 조건)을 남겨요
+            moved_mine = mine and conn.execute(f"SELECT {mine} FROM {table} WHERE ticker = %s AND period = %s", (t, temp)).fetchone()[0]
+            there_mine = mine and conn.execute(f"SELECT {mine} FROM {table} WHERE ticker = %s AND period = %s", (t, new)).fetchone()[0]
+            if not (moved_mine and not there_mine):
+                conn.execute(f"DELETE FROM {table} WHERE ticker = %s AND period = %s", (t, temp))
+                continue
+            conn.execute(f"DELETE FROM {table} WHERE ticker = %s AND period = %s", (t, new))
+            extra = f", {set_extra}" if set_extra else ""
+            conn.execute(f"UPDATE {table} SET period = %(new)s{extra} WHERE ticker = %(ticker)s AND period = %(temp)s",
+                         {"new": new, "ticker": t, "temp": temp})
+        else:
+            extra = f", {set_extra}" if set_extra else ""
+            conn.execute(f"UPDATE {table} SET period = %(new)s{extra} WHERE ticker = %(ticker)s AND period = %(temp)s",
+                         {"new": new, "ticker": t, "temp": temp})
+
+
+def relabel_us_periods(conn: psycopg.Connection) -> None:
+    """한 번만: 미국 종목 분기 이름을 회계연도(엔비디아 2027Q3)에서 발표일 바로 앞 달력 분기(2026Q3)로 바꿔요.
+    예전엔 Finnhub(회계연도)와 SEC(달력)가 섞여, 예측 내기가 지난 실적으로 바로 채점되거나 실적 점검이 두 번 생겼어요."""
+    from .earnings import kr_period
+    if get_setting(conn, "us_calendar_periods"):
+        return
+    with conn.transaction():
+        # 회계연도 → 달력 분기 짝(발표일을 아는 예상치·실적에서)
+        fmap: dict[str, dict[str, str]] = {}
+        for t, p, d in conn.execute(
+                f"""SELECT ticker, period, reported_on FROM earnings_estimates WHERE {US_TICKER} AND reported_on IS NOT NULL
+                    UNION SELECT ticker, period, reported_on FROM earnings_reports WHERE market = 'US'""").fetchall():
+            fmap.setdefault(t, {})[p] = kr_period(d)
+
+        def conv(t: str, p: str) -> str:
+            m = fmap.get(t) or {}
+            if p in m:
+                return m[p]
+            if not m:
+                return p
+            last = max(m)
+            n = (int(m[last][:4]) * 4 + int(m[last][5:])) - (int(last[:4]) * 4 + int(last[5:]))
+            return _shift(p, n)
+
+        est = conn.execute(f"SELECT ticker, period, reported_on FROM earnings_estimates WHERE {US_TICKER}").fetchall()
+        _relabel(conn, "earnings_estimates", "ticker", [(t, t, p, kr_period(d) if d else conv(t, p)) for t, p, d in est])
+        rep = conn.execute("SELECT id, ticker, period, reported_on FROM earnings_reports WHERE market = 'US'").fetchall()
+        _relabel(conn, "earnings_reports", "id", [(t, i, p, kr_period(d)) for i, t, p, d in rep],
+                 "id = 'US:' || %(ticker)s || ':' || %(new)s")
+        fil = conn.execute(f"""SELECT url, ticker, period, day FROM earnings_filings
+                               WHERE {US_TICKER} AND source IN ('sec_10q', 'sec_10k')""").fetchall()
+        _relabel(conn, "earnings_filings", "url", [(t, u, p, kr_period(d)) for u, t, p, d in fil], unique=False)
+        bets = conn.execute(f"SELECT ticker, period FROM earnings_bets WHERE {US_TICKER}").fetchall()
+        _relabel(conn, "earnings_bets", "ticker", [(t, t, p, conv(t, p)) for t, p in bets])
+        rev = conn.execute(f"SELECT id, ticker, period, day FROM study_reviews WHERE {US_TICKER} ORDER BY done_at NULLS LAST, id").fetchall()
+        _relabel(conn, "study_reviews", "id", [(t, i, p, kr_period(d)) for i, t, p, d in rev],
+                 "id = %(ticker)s || ':' || %(new)s", mine="(done_at IS NOT NULL OR memo <> '' OR items <> '[]'::jsonb)")
+        set_setting(conn, "us_calendar_periods", True)
 
 
 def save_balance(conn: psycopg.Connection, balance: Balance) -> None:

@@ -68,10 +68,15 @@ def judge_px(guess: str | None, pct: float | None) -> dict | None:
 
 
 def reaction(closes: list[tuple[date, float]], day: date, hour: str | None = None) -> float | None:
-    """발표 전 마지막 종가 → 반응한 첫 거래일 종가(%). 미국 개장 전(bmo) 발표는 그날이 첫 반응."""
+    """발표 전 마지막 종가 → 반응한 첫 거래일 종가(%).
+    개장 전(bmo) 발표는 전날 종가 → 그날 종가. 장 마감 뒤(amc)나 시간을 모르면 발표일 종가 → 다음 거래일 종가
+    (전날 종가를 기준으로 하면 발표 전 하루 움직임까지 섞여요)."""
     days = [d for d, _ in closes]
-    i = bisect_left(days, day) - 1  # 발표일 전 마지막 거래일
-    j = bisect_left(days, day) if hour == "bmo" else bisect_right(days, day)
+    if hour == "bmo":
+        i, j = bisect_left(days, day) - 1, bisect_left(days, day)
+    else:
+        i = bisect_right(days, day) - 1  # 발표일(휴일이면 그 전) 마지막 종가
+        j = i + 1
     if i < 0 or j >= len(closes) or not closes[i][1]:
         return None
     return (closes[j][1] / closes[i][1] - 1) * 100
@@ -176,14 +181,8 @@ def run_scoring(conn: psycopg.Connection, numbers_of, today: date) -> int:
 
 
 def notices(conn: psycopg.Connection, today: date, queue) -> None:
-    """queue(key, text): ThesisJob 텔레그램 대기열(알림 시간에만 보내요)."""
-    for ticker, name, day in conn.execute(
-            """SELECT DISTINCT c.ticker, n.name, c.day FROM calendar_events c JOIN study_notes n ON n.ticker = c.ticker
-               WHERE c.kind = 'earnings' AND c.day > %s AND c.day <= %s AND n.status <> '탈락'""",
-            (today, today + timedelta(days=PRE_DAYS))).fetchall():
-        period = target_period(reported_periods(conn, ticker), today)
-        has = conn.execute("SELECT 1 FROM earnings_bets WHERE ticker = %s AND period = %s", (ticker, period)).fetchone() is not None
-        queue(f"bet-pre:{ticker}:{day}", pre_text(name, period, day, has))
+    """queue(key, text): ThesisJob 텔레그램 대기열(알림 시간에만 보내요).
+    발표 3일 전 알림은 실적 예습 노트(prep.py)에 합쳤어요. 여기서는 채점 결과만 보내요(예전엔 둘이 따로 가는 때가 있었어요)."""
     for ticker, period, result, conf, name in conn.execute(
             """SELECT b.ticker, b.period, b.result, b.confidence, COALESCE(n.name, b.ticker) FROM earnings_bets b
                LEFT JOIN study_notes n ON n.ticker = b.ticker WHERE b.scored_at IS NOT NULL AND NOT b.notified""").fetchall():

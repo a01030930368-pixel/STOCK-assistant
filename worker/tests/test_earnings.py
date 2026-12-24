@@ -57,17 +57,17 @@ def test_kr_message_has_changes_bars_and_ai():
 
 def test_us_report_compares_estimates_and_year_ago():
     entries = [
-        {"date": "2025-11-19", "year": 2026, "quarter": 3, "period": "2026Q3", "epsActual": 1.0, "epsEstimate": 0.9, "revenueActual": 35e9, "revenueEstimate": 33e9},
-        {"date": "2026-02-25", "year": 2026, "quarter": 4, "period": "2026Q4", "epsActual": 0.8, "epsEstimate": 0.85, "revenueActual": 39e9, "revenueEstimate": 38e9},
-        {"date": "2026-05-27", "year": 2027, "quarter": 1, "period": "2027Q1", "epsActual": 1.1, "epsEstimate": 1.0, "revenueActual": 44e9, "revenueEstimate": 43e9},
-        {"date": "2026-08-26", "year": 2027, "quarter": 2, "period": "2027Q2", "epsActual": 1.2, "epsEstimate": 1.1, "revenueActual": 47e9, "revenueEstimate": 46e9},
-        {"date": "2026-11-19", "year": 2027, "quarter": 3, "period": "2027Q3", "epsActual": 1.3, "epsEstimate": 1.25, "revenueActual": 57e9, "revenueEstimate": 55.2e9},
+        {"date": "2025-11-19", "year": 2026, "quarter": 3, "period": "2025Q3", "epsActual": 1.0, "epsEstimate": 0.9, "revenueActual": 35e9, "revenueEstimate": 33e9},
+        {"date": "2026-02-25", "year": 2026, "quarter": 4, "period": "2025Q4", "epsActual": 0.8, "epsEstimate": 0.85, "revenueActual": 39e9, "revenueEstimate": 38e9},
+        {"date": "2026-05-27", "year": 2027, "quarter": 1, "period": "2026Q1", "epsActual": 1.1, "epsEstimate": 1.0, "revenueActual": 44e9, "revenueEstimate": 43e9},
+        {"date": "2026-08-26", "year": 2027, "quarter": 2, "period": "2026Q2", "epsActual": 1.2, "epsEstimate": 1.1, "revenueActual": 47e9, "revenueEstimate": 46e9},
+        {"date": "2026-11-19", "year": 2027, "quarter": 3, "period": "2026Q3", "epsActual": 1.3, "epsEstimate": 1.25, "revenueActual": 57e9, "revenueEstimate": 55.2e9},
     ]
     r = earnings.us_report("NVDA", "엔비디아", entries)
-    assert r.id == "US:NVDA:2027Q3" and r.reported_on == date(2026, 11, 19)
+    assert r.id == "US:NVDA:2026Q3" and r.reported_on == date(2026, 11, 19)
     assert r.lines["revenue"] == {"cur": 57e9, "prev": 47e9, "yoy": 35e9}
     text = earnings.message(r)
-    assert "3분기 실적 (회계연도 27년)" in text
+    assert "26년 3분기 실적" in text  # 회계연도(FY27) 대신 달력 분기
     assert "매출 $57.0B\n예상 $55.2B보다 🔴+3% · 1년 전보다 🔴+63% · 지난 분기보다 🔴+21%" in text
     assert "EPS $1.30 · 예상 $1.25보다 🔴+4%" in text
     assert "최근 5번 EPS 🔴🔵🔴🔴🔴 · 예상보다 높음 4번" in text
@@ -83,3 +83,11 @@ def test_change_labels():
     assert earnings.change(-5, -3) == "적자 지속"
     assert earnings.change(90, 100) == "🔵−10%"
     assert earnings.change(1, None) == ""
+
+
+def test_us_periods_are_calendar_quarters():
+    assert earnings.us_period(date(2026, 11, 19)) == "2026Q3"  # 엔비디아 FY27 3분기
+    assert earnings.period_end_label(date(2026, 10, 26)) == "2026Q3"
+    assert earnings.period_end_label(date(2026, 9, 30)) == "2026Q3"
+    assert earnings.period_end_label(date(2027, 1, 31)) == "2026Q4"
+    assert earnings.period_end_label(date(2026, 5, 31)) == "2026Q2"  # 오라클

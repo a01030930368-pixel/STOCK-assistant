@@ -8,13 +8,21 @@ def test_finnhub_merges_calendar_and_eps_history():
         {"date": "2025-10-23", "year": 2025, "quarter": 3, "epsActual": 0.2, "epsEstimate": 0.01, "revenueActual": 13.6e9, "revenueEstimate": 13.1e9, "hour": "amc"},
         {"date": "2026-01-22", "year": 2025, "quarter": 4, "epsActual": None, "revenueActual": None},  # 아직 안 나옴
     ]
-    eps = [{"year": 2025, "quarter": 3, "actual": 0.23, "estimate": 0.02}, {"year": 2025, "quarter": 2, "actual": -0.1, "estimate": 0.01}]
+    eps = [{"year": 2025, "quarter": 3, "actual": 0.23, "estimate": 0.02},
+           {"year": 2025, "quarter": 2, "actual": -0.1, "estimate": 0.01, "period": "2025-06-28"}]
     rows = estimates.finnhub_estimates("INTC", cal, eps)
     assert [r.period for r in rows] == ["2025Q2", "2025Q3"]
     q3 = rows[1]
     assert (q3.eps_actual, q3.eps_estimate, q3.revenue_estimate, q3.hour) == (0.2, 0.01, 13.1e9, "amc")
     assert q3.reported_on == date(2025, 10, 23)
     assert (rows[0].eps_actual, rows[0].eps_estimate, rows[0].reported_on) == (-0.1, 0.01, None)
+
+
+def test_finnhub_uses_calendar_quarters_for_offset_fiscal_years():
+    cal = [{"date": "2026-11-19", "year": 2027, "quarter": 3, "epsActual": 1.3, "revenueActual": 57e9, "hour": "amc"}]
+    eps = [{"year": 2027, "quarter": 3, "actual": 1.3, "estimate": 1.25}]
+    rows = estimates.finnhub_estimates("NVDA", cal, eps)
+    assert [r.period for r in rows] == ["2026Q3"] and rows[0].eps_estimate == 1.25
 
 
 def test_naver_keeps_only_consensus_columns_in_won():

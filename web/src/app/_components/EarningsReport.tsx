@@ -124,7 +124,7 @@ export default function EarningsReport({ report }: { report: Report }) {
         </div>
       </div>
       <div className="muted st-note">
-        {market === "KR" ? "DART 잠정실적 공시 · 지난 분기 막대는 재무제표 분기 값" : "Finnhub 실적 발표(실제·예상) · 분기는 회사 회계연도 기준"}
+        {market === "KR" ? "DART 잠정실적 공시 · 지난 분기 막대는 재무제표 분기 값" : "Finnhub 실적 발표(실제·예상) · 분기는 발표일 바로 앞 달력 분기"}
       </div>
     </div>
   );

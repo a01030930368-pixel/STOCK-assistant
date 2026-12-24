@@ -54,21 +54,32 @@ def _f(v) -> float | None:
 # ---------------------------------------------------------------- 미국
 
 def finnhub_estimates(ticker: str, calendar: list[dict], earnings: list[dict]) -> list[Estimate]:
-    """달력(매출·EPS 예상과 실제, 발표일·시간)에 /stock/earnings(EPS)를 겹쳐요. 실제 값이 나온 분기만."""
+    """달력(매출·EPS 예상과 실제, 발표일·시간)에 /stock/earnings(EPS)를 겹쳐요. 실제 값이 나온 분기만.
+    분기 이름은 회계연도가 아니라 발표일 바로 앞 달력 분기예요(earnings.us_period)."""
+    from .earnings import period_end_label, us_period
     out: dict[str, Estimate] = {}
+    fiscal: dict[tuple, str] = {}  # (회계연도, 분기) → 달력 분기
     for e in sorted(calendar, key=lambda e: e.get("date") or ""):
         if not (e.get("year") and e.get("quarter") and e.get("date")):
             continue
+        p = us_period(date.fromisoformat(e["date"][:10]))
+        fiscal[(e["year"], e["quarter"])] = p
         if e.get("epsActual") is None and e.get("revenueActual") is None:
             continue
-        p = f"{e['year']}Q{e['quarter']}"
         out[p] = Estimate(ticker, p, "US", "finnhub", _f(e.get("epsActual")), _f(e.get("epsEstimate")),
                           _f(e.get("revenueActual")), _f(e.get("revenueEstimate")),
                           reported_on=date.fromisoformat(e["date"][:10]), hour=e.get("hour") or "")
     for e in earnings:
-        if not (e.get("year") and e.get("quarter")) or e.get("actual") is None:
+        if e.get("actual") is None:
             continue
-        p = f"{e['year']}Q{e['quarter']}"
+        p = fiscal.get((e.get("year"), e.get("quarter")))
+        if not p and e.get("period"):
+            try:
+                p = period_end_label(date.fromisoformat(str(e["period"])[:10]))
+            except ValueError:
+                p = None
+        if not p:
+            continue
         cur = out.setdefault(p, Estimate(ticker, p, "US", "finnhub"))
         if cur.eps_actual is None:
             cur.eps_actual = _f(e.get("actual"))

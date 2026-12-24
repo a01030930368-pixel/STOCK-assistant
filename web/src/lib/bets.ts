@@ -64,7 +64,8 @@ export function cleanBet(raw: Record<string, string>, market: "KR" | "US"): BetI
   let pxPct = raw.pxPct?.trim() ? Number(raw.pxPct.replace(/[%\s+]/g, "")) : null;
   if (pxPct !== null && (!Number.isFinite(pxPct) || Math.abs(pxPct) > 50)) return { error: "다음 날 주가는 −50%~+50% 사이로 적어 주세요." };
   if (pxPct !== null && pxDir) pxPct = pxDir === "down" ? -Math.abs(pxPct) : Math.abs(pxPct);
-  const revDir = dirOf(raw.revDir), opDir = dirOf(raw.opDir);
+  // 미국은 영업이익 시장 예상치가 없어 방향은 채점할 수 없어요(숫자로만).
+  const revDir = dirOf(raw.revDir), opDir = market === "US" ? null : dirOf(raw.opDir);
   if (!revDir && !opDir && !pxDir && revValue === null && opValue === null) return { error: "매출·영업이익·주가 중 하나는 골라 주세요." };
   const confidence = Math.round(Math.max(50, Math.min(90, Number(raw.confidence) || 60)) / 5) * 5;
   return {
