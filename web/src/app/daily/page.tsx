@@ -51,7 +51,10 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const month = validMonth(params.m) ?? monthOf(picked ?? now);
   // estimated 칸은 워커 업데이트 뒤에 생겨요. 없으면 예전처럼 읽어요.
   type Raw = { day: string; total: string; estimated: boolean };
-  const raw = await query<Raw>("SELECT to_char(day, 'YYYY-MM-DD') AS day, total, estimated FROM asset_history ORDER BY day")
+  // asset_start: 이 날 기록부터 계산해요(처음 설치하던 때처럼 틀린 기록을 빼려고). 워커가 정해요.
+  const start = "(SELECT (value #>> '{}')::date FROM app_settings WHERE key = 'asset_start' AND value #>> '{}' <> '')";
+  const raw = await query<Raw>(`SELECT to_char(day, 'YYYY-MM-DD') AS day, total, estimated FROM asset_history
+      WHERE day >= coalesce(${start}, '1900-01-01') ORDER BY day`)
     .catch(() => safe<Raw>("SELECT to_char(day, 'YYYY-MM-DD') AS day, total, false AS estimated FROM asset_history ORDER BY day"));
   const rows = raw.map((r): AssetRow => ({ day: r.day, total: Number(r.total) }));
   const estimated = new Set(raw.filter((r) => r.estimated).map((r) => r.day));
