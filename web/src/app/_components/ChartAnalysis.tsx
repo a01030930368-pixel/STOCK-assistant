@@ -7,13 +7,16 @@ import type { Mark } from "@/lib/drawings";
 import { analyze, gradeMark, LOOKBACK, plainSentence, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
 import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/srTournament";
 import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
+import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
+import { ZONE_LABEL, type Entry, type Zone } from "@/lib/myEntries";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
 const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOLD = "#c9a96b";
 const SUP = "#5fbf9a", RES = "#e8806f";
 
-type Check = { stats: CheckStats; tournament?: Tournament; coverage?: Coverage; stocks: number; at: string };
-const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+type Check = { stats: CheckStats; tournament?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
+type Mine = { mine: Entry[]; all: Zone[]; total: number };
+const signed = (v: number) => (Math.abs(v) < 0.05 ? "0.0%" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 
 function Rung({ l, fmt, maxPct, rec }: { l: SrLevel; fmt: (v: number) => string; maxPct: number; rec: ReactNode }) {
   const res = l.side === "resistance";
@@ -49,6 +52,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const graded = useMemo(() => (a ? marks.map((m) => ({ m, g: gradeMark(candles, m.kind, m.low, m.high, a.levels) })) : []), [a, marks, candles]);
   const [ai, setAi] = useState<{ lines?: string[]; error?: string; loading?: boolean }>({});
   const [check, setCheck] = useState<Check | null | "loading">("loading");
+  const [mine, setMine] = useState<Mine | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   // 오늘 이미 받아 둔 해설이 있으면 바로 보여 줘요(AI는 부르지 않아요).
@@ -56,6 +60,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
     fetch("/chart/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticker, peek: true }) })
       .then((r) => r.json()).then((j) => { if (j.lines) setAi({ lines: j.lines }); }).catch(() => undefined);
     fetch("/chart/ai/check").then((r) => r.json()).then((j) => setCheck(j.check ?? null)).catch(() => setCheck(null));
+    fetch(`/chart/ai/mine?t=${encodeURIComponent(ticker)}`).then((r) => r.json()).then((j) => { if (j.all) setMine(j); }).catch(() => undefined);
   }, [ticker]);
 
   async function askAi() {
@@ -128,6 +133,10 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
     return { r, v, below, above };
   });
   const pct = (x: number) => signed((x / a.current - 1) * 100);
+  const sigs = check && check !== "loading" && check.signals ? SIGNALS.map((x) => ({ x, v: sigVerdict(check.signals![x.key], x.lowerWins, x.mean) })) : [];
+  const sigText = (h: SigHalf, mean?: boolean) => (h.rate === null ? "-" : mean
+    ? `${signed(h.rate)} vs ${h.base === null ? "-" : signed(h.base)} (${h.n}번)`
+    : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
   const halfText = (h: Half) => (h.rate === null ? "-" : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
 
   const rec = (l: SrLevel) => (
@@ -218,6 +227,43 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         </div>
       )}
 
+      {sigs.some((s) => s.v.pass) && (
+        <div className="sr-pass panel">
+          <b>✅ 검증을 통과한 선의 쓸모</b>
+          {sigs.filter((s) => s.v.pass).map(({ x, v }) => (
+            <div key={x.key} className="sr-pass-row"><span className="sr-pass-name">{x.name}</span><span className="muted">{x.text}: {sigText(v.b, x.mean)}</span></div>
+          ))}
+        </div>
+      )}
+
+      {mine && mine.total > 0 && (
+        <>
+          <h3 className="sr-h">내가 산 자리 <span className="muted">내 매수 {mine.total}번, 산 날까지의 차트로 봤어요</span></h3>
+          <div className="my-zones">
+            {mine.all.map((z) => (
+              <div key={z.zone} className={`my-zone ${z.zone}`}>
+                <span className="muted">{ZONE_LABEL[z.zone]}</span>
+                <b>{z.n}번</b>
+                {z.n > 0 ? <span>20일 뒤 평균 <b className={(z.avg ?? 0) > 0 ? "up" : "down"}>{signed(z.avg ?? 0)}</b> · 오른 건 {z.up}번</span> : <span className="muted">없음</span>}
+              </div>
+            ))}
+          </div>
+          <p className="muted my-note">{mine.total < 20 ? "아직 매수가 적어서 버릇이라고 보긴 일러요. 쌓일수록 정확해져요." : "어느 자리에서 샀을 때 결과가 좋았는지 내 버릇을 보는 거예요. 앞으로를 맞히는 숫자는 아니에요."}</p>
+          {mine.mine.length > 0 && (
+            <div className="sr-list">
+              {mine.mine.slice(0, 6).map((e) => (
+                <div key={e.day} className="sr-row mine">
+                  <span className="sr-kind">{e.day.slice(2).replaceAll("-", ".")}</span>
+                  <b className="sr-price">{fmt(e.price)}</b>
+                  <span className="muted">{e.zone ? ZONE_LABEL[e.zone] : "기록 부족"}{e.pos !== null ? ` (${e.pos.toFixed(0)}%)` : ""}</span>
+                  <span>{e.after20 === null ? <span className="muted">20일 아직 안 지남</span> : <>20일 뒤 <b className={e.after20 > 0 ? "up" : "down"}>{signed(e.after20)}</b></>}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
       <div className="sr-ai panel">
         <div className="row2">
           <b>✨ AI 해설</b>
@@ -283,6 +329,22 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
                 </tbody>
               </table>
             </div>
+          </>
+        )}
+        {sigs.length > 0 && (
+          <>
+            <p><b>선의 다른 쓸모 시험</b>: 튕김 말고 다른 걸 맞히는지 같은 방법(두 무리, 비교 대상과 견주기)으로 시험했어요.</p>
+            <div className="table-wrap">
+              <table className="sr-check">
+                <thead><tr><th>시험</th><th>무리 1 (선 vs 비교)</th><th>무리 2</th><th>통과</th></tr></thead>
+                <tbody>
+                  {sigs.map(({ x, v }) => (
+                    <tr key={x.key}><td title={x.text}>{x.name}</td><td>{sigText(v.a, x.mean)}</td><td>{sigText(v.b, x.mean)}</td><td>{v.pass ? "✅" : "–"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted">돌파·이탈은 20일 뒤 평균 수익률(비교: 선 없이 거래량 많이 오르거나 내린 날), 멈칫은 닿은 뒤 5일 동안 평소보다 덜 흔들린 비율, 손절은 20일 안에 걸린 비율(비교: 같은 거리에 둔 손절, 낮을수록 좋아요)이에요.</p>
           </>
         )}
       </details>

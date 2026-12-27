@@ -6,6 +6,8 @@ import { marketOf } from "@/lib/journal";
 import { analyze, backtest, emptyStats, factsOf, gradeMark, LOOKBACK, type CheckStats } from "@/lib/srLevels";
 import { compete, emptyTournament, type Tournament } from "@/lib/srTournament";
 import { calibrate, emptyCoverage, moveRange, type Coverage } from "@/lib/moveRange";
+import { emptySignals, testSignals, type Signals } from "@/lib/srSignals";
+import { entryOf, zones, type Entry, type Zone } from "@/lib/myEntries";
 import { CHART_SYSTEM, gridPrompt, parseGrid, parseLines, stockPrompt, type GridAi } from "@/lib/chartAiText";
 
 export const TICKER = /^[A-Z0-9.\-]{1,12}$/;
@@ -96,10 +98,10 @@ export async function gridAi(tickers: string[], peek = false): Promise<GridAi | 
 }
 
 // 과거 검증 성적: 일봉이 400개 넘는 모든 종목(보유·관심·연습 563종목)으로 일주일에 한 번 계산해 저장해요.
-export type Check = { stats: CheckStats; tournament?: Tournament; coverage?: Coverage; stocks: number; at: string };
+export type Check = { stats: CheckStats; tournament?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
 let running: Promise<Check | null> | null = null;
 export async function checkStats(): Promise<Check | null> {
-  const r = await query<{ body: Check }>("SELECT body FROM chart_ai WHERE key = 'check3' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  const r = await query<{ body: Check }>("SELECT body FROM chart_ai WHERE key = 'check4' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
   if (r[0]) return r[0].body;
   running ??= (async () => {
     const tickers = await query<{ ticker: string }>(
@@ -107,6 +109,7 @@ export async function checkStats(): Promise<Check | null> {
     const stats = emptyStats();
     const tournament = emptyTournament();
     const coverage = emptyCoverage();
+    const signals = emptySignals();
     let stocks = 0;
     for (const { ticker } of tickers) {
       const rows = await query<{ open: string | null; high: string | null; low: string | null; close: string; volume: string | null; day: string }>(
@@ -119,13 +122,43 @@ export async function checkStats(): Promise<Check | null> {
       backtest(candles, stats);
       compete(ticker, candles, tournament);
       calibrate(candles, coverage);
+      testSignals(ticker, candles, signals);
       stocks++;
       await new Promise((ok) => setImmediate(ok)); // 다른 화면이 멈추지 않게 종목마다 숨 돌려요
     }
     if (!stocks) return null;
-    const body: Check = { stats, tournament, coverage, stocks, at: today() };
-    await save("check3", body, "rules");
+    const body: Check = { stats, tournament, coverage, signals, stocks, at: today() };
+    await save("check4", body, "rules");
     return body;
   })().finally(() => { running = null; });
   return running;
+}
+
+// 내가 산 자리: 체결 기록의 매수마다 그날까지의 차트로 위치를 보고, 20일 뒤 결과를 붙여요. 10분 동안 기억해요.
+let mineCache: { at: number; entries: (Entry & { ticker: string })[] } | null = null;
+export async function myEntries(): Promise<(Entry & { ticker: string })[]> {
+  if (mineCache && Date.now() - mineCache.at < 600_000) return mineCache.entries;
+  const buys = await query<{ ticker: string; day: string; price: string }>(
+    `SELECT ticker, to_char(trade_date, 'YYYY-MM-DD') AS day, sum(price * quantity) / NULLIF(sum(quantity), 0) AS price
+     FROM trade_fills WHERE side = 'buy' AND NOT hidden GROUP BY ticker, trade_date ORDER BY trade_date`).catch(() => []);
+  const byTicker = new Map<string, { day: string; price: number }[]>();
+  for (const b of buys) if (b.price !== null) byTicker.set(b.ticker, [...(byTicker.get(b.ticker) ?? []), { day: b.day, price: Number(b.price) }]);
+  const entries: (Entry & { ticker: string })[] = [];
+  for (const [ticker, list] of byTicker) {
+    const rows = await query<{ open: string | null; high: string | null; low: string | null; close: string; volume: string | null; day: string }>(
+      "SELECT to_char(day, 'YYYY-MM-DD') AS day, open, high, low, close, volume FROM price_history WHERE ticker = $1 ORDER BY day", [ticker]).catch(() => []);
+    if (rows.length < 30) continue;
+    const candles = rows.map((p) => {
+      const close = Number(p.close);
+      return { day: p.day, close, volume: p.volume === null ? null : Number(p.volume),
+        open: p.open === null ? close : Number(p.open), high: p.high === null ? close : Number(p.high), low: p.low === null ? close : Number(p.low) };
+    });
+    for (const b of list) entries.push({ ticker, ...entryOf(candles, b) });
+  }
+  mineCache = { at: Date.now(), entries };
+  return entries;
+}
+export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zone[]; total: number }> {
+  const e = await myEntries();
+  return { mine: e.filter((x) => x.ticker === ticker).reverse(), all: zones(e), total: e.filter((x) => x.zone !== null).length };
 }
