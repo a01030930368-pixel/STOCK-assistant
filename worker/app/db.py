@@ -701,6 +701,23 @@ def migrate(conn: psycopg.Connection) -> None:
     for statement in MIGRATIONS:
         conn.execute(statement)
     relabel_us_periods(conn)
+    set_calendar_start(conn)
+
+
+SETUP_FIRST_DAY = "2026-10-20"
+SETUP_CALENDAR_START = "2026-10-29"
+
+
+def set_calendar_start(conn: psycopg.Connection) -> None:
+    """수익 달력을 어느 날 기록부터 계산할지 한 번만 정해요.
+    처음 설치하던 2026-10-20~28 기록은 계좌에 들어온 현금이 총자산에 하루이틀 늦게 잡혀서
+    입금한 날은 손실, 주식을 산 날은 수익처럼 보였어요. 그 기록으로 시작한 설치만 10-29부터 계산해요."""
+    if get_setting(conn, "asset_start") is not None:
+        return
+    first = conn.execute("SELECT min(day)::text FROM asset_history").fetchone()[0]
+    if first is None:
+        return  # 아직 기록이 없으면 다음에 다시 봐요.
+    set_setting(conn, "asset_start", SETUP_CALENDAR_START if first == SETUP_FIRST_DAY else "")
 
 
 US_TICKER = "ticker ~ '^[A-Z]'"
