@@ -7,6 +7,7 @@ import type { IChartApi, ISeriesApi, LogicalRange, MouseEventParams, SeriesMarke
 import { aggregate, sma, type Candle, type Period } from "@/lib/candles";
 import { cleanSettings, DEFAULTS, type Settings } from "@/lib/indicators";
 import { analyze, type Analysis } from "@/lib/srLevels";
+import { moveRange, type Range } from "@/lib/moveRange";
 import type { GridAi } from "@/lib/chartAiText";
 
 export type Cell = { ticker: string; name: string; market: "KR" | "US"; candles: Candle[] };
@@ -32,6 +33,7 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
   const mounted = useRef(new Map<number, Mounted>());
   // 칸마다 앱이 규칙으로 찾은 흐름·지지·저항(AI 없음, 바로 계산)
   const analyses = useMemo(() => cells.map((c) => (c.candles.length ? analyze(c.candles, null, fmtOf(c.market)) : null)), [cells]);
+  const ranges = useMemo(() => cells.map((c) => moveRange(c.candles.map((x) => x.close), 20)), [cells]);
   const [ai, setAi] = useState<{ grid?: GridAi; error?: string; loading?: boolean }>({});
   const busy = useRef(false); // 다른 칸을 따라 움직이는 중이면 되돌려 보내지 않아요
   const syncRef = useRef({ cross: syncCross, range: syncRange });
@@ -164,7 +166,7 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
                 </form>
               </span>
             </div>
-            {c && analyses[i] && <SrChip a={analyses[i]!} ticker={c.ticker} fmt={fmtOf(c.market)} line={ai.grid?.items[c.ticker]} />}
+            {c && analyses[i] && <SrChip a={analyses[i]!} range={ranges[i]} ticker={c.ticker} fmt={fmtOf(c.market)} line={ai.grid?.items[c.ticker]} />}
             {c && (c.candles.length < 2
               ? <p className="muted chart-empty">아직 이 종목 일봉이 없어요. 관심종목에 넣으면 워커가 받아 와요.</p>
               : <Mini cell={c} analysis={analyses[i]} period={periods[i] ?? "D"} settings={maOn ? settings : null} layout={layout}
@@ -174,7 +176,7 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
           </div>
         ))}
       </div>
-      <p className="chart-foot">칸마다 종목을 바꿀 수 있어요. 🔗 기간 같이를 켜면 한 칸을 끌거나 확대할 때 다른 칸도 같이 움직이고, 일·주·월도 같이 바뀌어요. 그리기·지표는 종목 이름을 눌러 종목 화면에서 쓰세요. 칸 위의 흐름·지지·저항 줄은 AI가 아니라 앱이 정해진 규칙으로 찾은 거예요. 누르면 그 종목의 AI 분석 탭이 열려요.</p>
+      <p className="chart-foot">칸마다 종목을 바꿀 수 있어요. 🔗 기간 같이를 켜면 한 칸을 끌거나 확대할 때 다른 칸도 같이 움직이고, 일·주·월도 같이 바뀌어요. 그리기·지표는 종목 이름을 눌러 종목 화면에서 쓰세요. 칸 위의 흐름·지지·저항은 AI가 아니라 앱이 계산한 거예요. 지지·저항은 최근 1년 동안 값이 여러 번 닿았던 자리일 뿐, 검증해 보니 아무 값보다 잘 버티지는 않았어요. 20일 보통 범위는 지난 2년 동안 20일 움직임의 80%가 들어온 폭이에요. 누르면 그 종목의 AI 분석 탭이 열려요.</p>
     </>
   );
 }
@@ -187,13 +189,14 @@ function Change({ candles }: { candles: Candle[] }) {
 }
 
 // 칸 머리 아래 한 줄: 흐름 화살표 + 가장 가까운 지지·저항. 누르면 그 종목의 AI 분석 탭으로 가요.
-function SrChip({ a, ticker, fmt, line }: { a: Analysis; ticker: string; fmt: (v: number) => string; line?: string }) {
+function SrChip({ a, range, ticker, fmt, line }: { a: Analysis; range: Range | null; ticker: string; fmt: (v: number) => string; line?: string }) {
   const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
   return (
     <Link href={`/stock/${encodeURIComponent(ticker)}?tab=ai#chart`} className="sr-chip" title="AI 분석 탭에서 자세히 보기">
       <span className={`trend ${a.trend.dir}`}>{a.trend.arrow} {a.trend.label}</span>
-      {a.support && <span style={{ color: SUP }}>{a.support.strength} 지지 {fmt(a.support.price)} {pct(a.support.pct)}</span>}
-      {a.resistance && a.resistance !== a.support && <span style={{ color: RES }}>{a.resistance.strength} 저항 {fmt(a.resistance.price)} {pct(a.resistance.pct)}</span>}
+      {a.support && <span style={{ color: SUP }}>지지 {fmt(a.support.price)} {pct(a.support.pct)}</span>}
+      {a.resistance && a.resistance !== a.support && <span style={{ color: RES }}>저항 {fmt(a.resistance.price)} {pct(a.resistance.pct)}</span>}
+      {range && <span className="muted">20일 보통 {pct(range.lo)}~{pct(range.hi)}</span>}
       {!a.support && !a.resistance && <span className="muted">뚜렷한 줄 없음</span>}
       {line && <span className="sr-chip-ai">✨ {line}</span>}
     </Link>
@@ -238,7 +241,7 @@ function Mini({ cell, analysis, period, settings, layout, onMount, onCross, onRa
       const dots: SeriesMarker<Time>[] = [];
       for (const l of near) {
         const color = l.side === "resistance" ? RES : SUP;
-        price.createPriceLine({ price: l.price, color, lineWidth: l.strength === "강" ? 2 : 1, lineStyle: lc.LineStyle.Dashed, axisLabelVisible: false, title: "" });
+        price.createPriceLine({ price: l.price, color, lineWidth: 1, lineStyle: lc.LineStyle.Dashed, axisLabelVisible: false, title: "" });
         if (period === "D") for (const t of l.touches) dots.push({ time: t.day as Time, position: l.side === "resistance" ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: t.held === false ? MUTED : color });
       }
       dots.sort((x, y) => String(x.time).localeCompare(String(y.time)));

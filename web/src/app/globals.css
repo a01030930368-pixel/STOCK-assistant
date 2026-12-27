@@ -1878,3 +1878,9 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
   .sr-rung .sr-bar { grid-column: 1 / -1; }
   .sr-rung.now { grid-template-columns: 1fr auto auto; }
 }
+.sr-cards { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.sr-card.range { border-top: 3px solid var(--accent); }
+.sr-range-row { font-size: 0.9rem; }
+.sr-range-row b { color: var(--accent); margin-right: 4px; }
+.sr-rung.band { border-style: dashed; border-color: #4a3f28; grid-template-columns: 110px 100px 1fr; color: var(--accent); }
+@media (max-width: 720px) { .sr-rung.band { grid-template-columns: 1fr auto auto; } }

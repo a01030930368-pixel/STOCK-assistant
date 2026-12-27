@@ -133,8 +133,8 @@ export function analyze(all: Candle[], current?: number | null, fmt: (v: number)
   const support = below[0] ?? null, resistance = above[0] ?? null;
   const trend = trendOf(bars);
   const parts = [`${trend.arrow} ${trend.label}`];
-  if (support) parts.push(`${support.strength} 지지 ${fmt(support.price)}(${signed(support.pct)})`);
-  if (resistance && resistance !== support) parts.push(`${resistance.strength} 저항 ${fmt(resistance.price)}(${signed(resistance.pct)})`);
+  if (support) parts.push(`지지 ${fmt(support.price)}(${signed(support.pct)})`);
+  if (resistance && resistance !== support) parts.push(`저항 ${fmt(resistance.price)}(${signed(resistance.pct)})`);
   if (!support && !resistance) parts.push("가까운 지지·저항 없음");
   return { current: cur, trend, levels, support, resistance, summary: parts.join(" · "), bars: bars.length };
 }
@@ -165,10 +165,8 @@ export function gradeMark(all: Candle[], kind: "support" | "resistance", low: nu
   let verdict: string;
   if (touches === 0) verdict = "최근 1년 동안 이 값대에 닿은 적이 없어요. 근거가 약한 선이에요.";
   else if (touches === 1) verdict = `한 번 닿았어요(${held ? "버팀" : broken ? "뚫림" : "아직 모름"}). 한 번으로는 믿기 어려워요.`;
-  else if (held >= broken * 2 && held >= 2) verdict = `${touches}번 닿아서 ${held}번 버텼어요. 잘 그은 선이에요.`;
-  else if (broken > held) verdict = `${touches}번 닿아서 ${broken}번 뚫렸어요. 버티는 힘이 약한 선이에요.`;
-  else verdict = `${touches}번 닿아서 ${held}번 버티고 ${broken}번 뚫렸어요. 반반이에요.`;
-  if (match) verdict += ` 앱이 찾은 '${match.strength}' 줄과 거의 같아요.`;
+  else verdict = `최근 1년 동안 ${touches}번 닿았어요(그 뒤 튕긴 ${held}번, 뚫린 ${broken}번). 값이 자주 오간 자리라는 뜻이지, 다음에도 버틴다는 뜻은 아니에요.`;
+  if (match) verdict += " 앱이 찾은 줄과 거의 같은 값이에요.";
   return { touches, held, broken, match, verdict };
 }
 
@@ -177,7 +175,7 @@ export function factsOf(name: string, a: Analysis, fmt: (v: number) => string, m
   const lines = [`종목: ${name}`, `지금 값: ${fmt(a.current)}`, `흐름: ${a.trend.label} (${a.trend.why})`];
   for (const l of a.levels) {
     const where = l.side === "at" ? "지금 닿아 있음" : l.side === "support" ? "아래 지지" : "위 저항";
-    lines.push(`- ${where} ${fmt(l.price)} (${signed(l.pct)}), 세기 ${l.strength}, 닿은 ${l.touches.length}번, 버팀 ${l.held}번, 뚫림 ${l.broken}번${l.flipped ? ", 저항↔지지 바뀐 적 있음" : ""}, 마지막으로 닿은 날 ${l.touches[l.touches.length - 1].day}`);
+    lines.push(`- ${where} ${fmt(l.price)} (${signed(l.pct)}), 최근 1년 닿은 ${l.touches.length}번, 마지막으로 닿은 날 ${l.touches[l.touches.length - 1].day}`);
   }
   for (const m of marks) lines.push(`- 사용자가 그은 ${m.kind === "support" ? "지지" : "저항"}선 ${fmt(m.low)}: ${m.grade.verdict}`);
   return lines.join("\n");
@@ -228,13 +226,13 @@ export function backtest(all: Candle[], stats: CheckStats = emptyStats(), step =
 // 맨 위 한 문장(AI 아님, 앱 숫자로 바로 만들어요).
 export function plainSentence(a: Analysis, fmt: (v: number) => string): string {
   const flow = a.trend.dir === "up" ? "오르는 중" : a.trend.dir === "down" ? "내리는 중" : "옆으로 움직이는 중";
-  const rec = (l: SrLevel) => (l.held + l.broken ? `${l.touches.length}번 닿아 ${l.held}번 튕김` : `${l.touches.length}번 닿음`);
+  const rec = (l: SrLevel) => `과거 ${l.touches.length}번 닿았던 값`;
   const parts = [`지금 ${flow}이에요.`];
   const r = a.resistance && a.resistance !== a.support ? a.resistance : null;
   if (a.support?.side === "at") parts.push(`지금 ${fmt(a.support.price)} 줄에 닿아 있어요(${rec(a.support)}).`);
   else {
-    parts.push(r ? `위로 오르면 ${fmt(r.price)} 근처(${signed(r.pct)})가 첫 천장이에요(${rec(r)}).` : "위에는 1년 안에 막았던 줄이 없어요.");
-    parts.push(a.support ? `아래로 빠지면 ${fmt(a.support.price)} 근처(${signed(a.support.pct)})가 첫 받침이에요(${rec(a.support)}).` : "아래에는 1년 안에 받쳤던 줄이 없어요.");
+    parts.push(r ? `위로는 ${fmt(r.price)}(${signed(r.pct)}), ${rec(r)}이 가장 가까워요.` : "위로는 1년 안에 여러 번 닿은 값이 없어요.");
+    parts.push(a.support ? `아래로는 ${fmt(a.support.price)}(${signed(a.support.pct)}), ${rec(a.support)}이 가장 가까워요.` : "아래로는 1년 안에 여러 번 닿은 값이 없어요.");
   }
   return parts.join(" ");
 }
