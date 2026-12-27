@@ -4,14 +4,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, SeriesMarker, Time } from "lightweight-charts";
 import type { Candle } from "@/lib/candles";
 import type { Mark } from "@/lib/drawings";
-import { analyze, gradeMark, LOOKBACK, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
+import { analyze, gradeMark, LOOKBACK, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
+import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/srTournament";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
 const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOLD = "#c9a96b";
 const SUP = "#5fbf9a", RES = "#e8806f";
 const WIDTH = { 강: 2, 중: 1, 약: 1 } as const;
 
-type Check = { stats: CheckStats; stocks: number; at: string };
+type Check = { stats: CheckStats; tournament?: Tournament; stocks: number; at: string };
 const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
 
 export function rateOf(stats: CheckStats | undefined, key: CheckKey): { rate: number; n: number } | null {
@@ -95,6 +96,17 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const others = a.levels.filter((l) => !near.includes(l));
   const stats = check && check !== "loading" ? check.stats : undefined;
   const base = rateOf(stats, "아무 값");
+  const tour = check && check !== "loading" ? check.tournament : undefined;
+  const results = tour ? RULES.map((r) => ({ r, v: verdict(tour[r.key]) })) : [];
+  const passed = results.filter((x) => x.v.pass).map(({ r, v }) => {
+    const cur = a.current, tol = tolOf(candles.slice(-LOOKBACK));
+    const vals = candidates(r.key, candles);
+    const below = vals.filter((x) => x < cur * (1 - tol / 2) && x > cur * 0.8).sort((x, y) => y - x)[0];
+    const above = vals.filter((x) => x > cur * (1 + tol / 2) && x < cur * 1.2).sort((x, y) => x - y)[0];
+    return { r, v, below, above };
+  });
+  const pct = (x: number) => signed((x / a.current - 1) * 100);
+  const halfText = (h: Half) => (h.rate === null ? "-" : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
 
   return (
     <div className="sr">
@@ -102,6 +114,26 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         <div className="sr-line"><b>{a.summary}</b></div>
         <p className="muted">{a.trend.why}</p>
       </div>
+      {tour && (
+        <div className={passed.length ? "sr-pass panel" : "sr-pass none panel"}>
+          {passed.length ? (
+            <>
+              <b>✅ 과거 검증을 통과한 줄</b>
+              {passed.map(({ r, v, below, above }) => (
+                <div key={r.key} className="sr-pass-row">
+                  <span className="sr-pass-name">{r.name}</span>
+                  {below !== undefined && <span style={{ color: SUP }}>지지 {fmt(below)} {pct(below)}</span>}
+                  {above !== undefined && <span style={{ color: RES }}>저항 {fmt(above)} {pct(above)}</span>}
+                  {below === undefined && above === undefined && <span className="muted">지금 값 근처(±20%)엔 없어요</span>}
+                  <span className="muted sr-rate">버팀 {v.b.rate?.toFixed(0)}% · 아무 값 {v.b.base?.toFixed(0)}%</span>
+                </div>
+              ))}
+            </>
+          ) : (
+            <><b>⚠️ 아직 아무 값보다 확실히 잘 버틴 규칙이 없어요.</b> <span className="muted">아래 줄들은 참고로만 보세요.</span></>
+          )}
+        </div>
+      )}
       <div ref={box} className="sr-canvas" />
       <p className="sr-legend muted">
         <span style={{ color: SUP }}>━ 지지</span> <span style={{ color: RES }}>━ 저항</span> · 굵을수록 강해요 · 점은 그 줄에 닿았던 날(회색 점은 뚫린 날)
@@ -177,6 +209,21 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
               })()}
             </>
           )}
+        {tour && (
+          <>
+            <p><b>규칙 겨루기</b>: 후보 규칙마다 같은 방법으로 세고, 같은 거리의 아무 값과 비교했어요. 우연히 이긴 규칙을 뽑지 않도록 종목을 두 무리로 나눴어요. 두 무리 모두에서 시험이 300번 넘고, 아무 값보다 3%p 넘게 잘 버텼으며, 그 차이가 우연으로 보기 어려운 규칙만 통과예요.</p>
+            <div className="table-wrap">
+              <table className="sr-check">
+                <thead><tr><th>규칙</th><th>무리 1 (버팀 vs 아무 값)</th><th>무리 2</th><th>통과</th></tr></thead>
+                <tbody>
+                  {results.map(({ r, v }) => (
+                    <tr key={r.key}><td title={r.text}>{r.name}</td><td>{halfText(v.a)}</td><td>{halfText(v.b)}</td><td>{v.pass ? "✅" : "–"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </details>
     </div>
   );

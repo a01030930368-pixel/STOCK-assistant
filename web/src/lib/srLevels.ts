@@ -77,8 +77,8 @@ export function trendOf(bars: Candle[]): Trend {
   return { dir: "side", label: "옆걸음", arrow: "→", why: `이평선이 엉켜 있어요(60일선 20일 변화 ${slope >= 0 ? "+" : ""}${slope.toFixed(1)}%)` };
 }
 
-export function findLevels(all: Candle[], current?: number | null): SrLevel[] {
-  const bars = all.slice(-LOOKBACK);
+export function findLevels(all: Candle[], current?: number | null, lookback = LOOKBACK): SrLevel[] {
+  const bars = all.slice(-lookback);
   if (bars.length < K * 2 + 5) return [];
   const cur = current ?? bars[bars.length - 1].close;
   const tol = tolOf(bars);

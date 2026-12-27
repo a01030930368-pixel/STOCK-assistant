@@ -1845,3 +1845,7 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
   .chart-grid.n4 .chart-cell-right .segment, .chart-grid.n9 .chart-cell-right .segment, .chart-grid.n16 .chart-cell-right .segment { width: 100%; }
   .chart-grid.n4 .chart-cell-right input, .chart-grid.n9 .chart-cell-right input, .chart-grid.n16 .chart-cell-right input { padding: 4px 8px; font-size: 0.78rem; }
 }
+.sr-pass { padding: 10px 12px; border-color: #2f5a4a; background: #101a16; display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; }
+.sr-pass.none { border-color: #5a4a22; background: #1a160d; display: block; }
+.sr-pass-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.sr-pass-name { color: var(--fg); min-width: 120px; }
