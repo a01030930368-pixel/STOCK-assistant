@@ -851,3 +851,19 @@ CREATE TABLE news_reads (
   model       TEXT NOT NULL DEFAULT '',
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 주간 앱 점검: 날마다 무슨 일이 몇 번 실패했는지
+CREATE TABLE health_counts (
+  day     DATE NOT NULL,
+  label   TEXT NOT NULL,
+  count   INT NOT NULL DEFAULT 0,
+  sample  TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (day, label)
+);
+
+-- PC가 꺼져(또는 잠들어) 있던 구간
+CREATE TABLE downtimes (
+  off_at  TIMESTAMPTZ PRIMARY KEY,
+  on_at   TIMESTAMPTZ NOT NULL,
+  woke    BOOLEAN NOT NULL DEFAULT false
+);

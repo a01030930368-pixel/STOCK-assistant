@@ -67,6 +67,8 @@ def test_on_start_and_flush(monkeypatch):
     store = {}
     monkeypatch.setattr(uptime.db, "get_setting", lambda conn, key: store.get(key))
     monkeypatch.setattr(uptime.db, "set_setting", lambda conn, key, v: store.__setitem__(key, v))
+    downs = []
+    monkeypatch.setattr(uptime.health, "record_downtime", lambda conn, off, on, woke: downs.append((off, on, woke)))
     conn = FakeConn()
     on = k(2026, 12, 14, 7, 0)
     # 잠깐(30분) 꺼진 건 조용히
@@ -80,6 +82,7 @@ def test_on_start_and_flush(monkeypatch):
     store[uptime.HEART_KEY] = {"at": k(2026, 12, 13, 23, 0).isoformat()}
     uptime.on_start(conn, on)
     assert store[uptime.PENDING_KEY]["off"] == k(2026, 12, 13, 23, 0).isoformat()
+    assert downs == [(k(2026, 12, 13, 23, 0), on, False)]  # 주간 앱 점검용으로 꺼진 구간도 적어요
 
     sent = []
     monkeypatch.setattr(uptime, "compose", lambda c, off, on_, woke=False: "글")
