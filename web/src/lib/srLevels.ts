@@ -77,8 +77,8 @@ export function trendOf(bars: Candle[]): Trend {
   return { dir: "side", label: "옆걸음", arrow: "→", why: `이평선이 엉켜 있어요(60일선 20일 변화 ${slope >= 0 ? "+" : ""}${slope.toFixed(1)}%)` };
 }
 
-export function findLevels(all: Candle[], current?: number | null): SrLevel[] {
-  const bars = all.slice(-LOOKBACK);
+export function findLevels(all: Candle[], current?: number | null, lookback = LOOKBACK): SrLevel[] {
+  const bars = all.slice(-lookback);
   if (bars.length < K * 2 + 5) return [];
   const cur = current ?? bars[bars.length - 1].close;
   const tol = tolOf(bars);
@@ -223,4 +223,18 @@ export function backtest(all: Candle[], stats: CheckStats = emptyStats(), step =
     }
   }
   return stats;
+}
+
+// 맨 위 한 문장(AI 아님, 앱 숫자로 바로 만들어요).
+export function plainSentence(a: Analysis, fmt: (v: number) => string): string {
+  const flow = a.trend.dir === "up" ? "오르는 중" : a.trend.dir === "down" ? "내리는 중" : "옆으로 움직이는 중";
+  const rec = (l: SrLevel) => (l.held + l.broken ? `${l.touches.length}번 닿아 ${l.held}번 튕김` : `${l.touches.length}번 닿음`);
+  const parts = [`지금 ${flow}이에요.`];
+  const r = a.resistance && a.resistance !== a.support ? a.resistance : null;
+  if (a.support?.side === "at") parts.push(`지금 ${fmt(a.support.price)} 줄에 닿아 있어요(${rec(a.support)}).`);
+  else {
+    parts.push(r ? `위로 오르면 ${fmt(r.price)} 근처(${signed(r.pct)})가 첫 천장이에요(${rec(r)}).` : "위에는 1년 안에 막았던 줄이 없어요.");
+    parts.push(a.support ? `아래로 빠지면 ${fmt(a.support.price)} 근처(${signed(a.support.pct)})가 첫 받침이에요(${rec(a.support)}).` : "아래에는 1년 안에 받쳤던 줄이 없어요.");
+  }
+  return parts.join(" ");
 }

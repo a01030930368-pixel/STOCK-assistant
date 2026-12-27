@@ -4,6 +4,7 @@ import type { Candle } from "@/lib/candles";
 import { geminiJson } from "@/lib/gemini";
 import { marketOf } from "@/lib/journal";
 import { analyze, backtest, emptyStats, factsOf, gradeMark, LOOKBACK, type CheckStats } from "@/lib/srLevels";
+import { compete, emptyTournament, type Tournament } from "@/lib/srTournament";
 import { CHART_SYSTEM, gridPrompt, parseGrid, parseLines, stockPrompt, type GridAi } from "@/lib/chartAiText";
 
 export const TICKER = /^[A-Z0-9.\-]{1,12}$/;
@@ -91,15 +92,16 @@ export async function gridAi(tickers: string[], peek = false): Promise<GridAi | 
 }
 
 // 과거 검증 성적: 일봉이 400개 넘는 모든 종목(보유·관심·연습 563종목)으로 일주일에 한 번 계산해 저장해요.
-export type Check = { stats: CheckStats; stocks: number; at: string };
+export type Check = { stats: CheckStats; tournament?: Tournament; stocks: number; at: string };
 let running: Promise<Check | null> | null = null;
 export async function checkStats(): Promise<Check | null> {
-  const r = await query<{ body: Check }>("SELECT body FROM chart_ai WHERE key = 'check' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  const r = await query<{ body: Check }>("SELECT body FROM chart_ai WHERE key = 'check2' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
   if (r[0]) return r[0].body;
   running ??= (async () => {
     const tickers = await query<{ ticker: string }>(
       "SELECT ticker FROM price_history GROUP BY ticker HAVING count(*) >= 400 ORDER BY ticker LIMIT 800").catch(() => []);
     const stats = emptyStats();
+    const tournament = emptyTournament();
     let stocks = 0;
     for (const { ticker } of tickers) {
       const rows = await query<{ open: string | null; high: string | null; low: string | null; close: string; volume: string | null; day: string }>(
@@ -110,12 +112,13 @@ export async function checkStats(): Promise<Check | null> {
           open: p.open === null ? close : Number(p.open), high: p.high === null ? close : Number(p.high), low: p.low === null ? close : Number(p.low) };
       });
       backtest(candles, stats);
+      compete(ticker, candles, tournament);
       stocks++;
       await new Promise((ok) => setImmediate(ok)); // 다른 화면이 멈추지 않게 종목마다 숨 돌려요
     }
     if (!stocks) return null;
-    const body: Check = { stats, stocks, at: today() };
-    await save("check", body, "rules");
+    const body: Check = { stats, tournament, stocks, at: today() };
+    await save("check2", body, "rules");
     return body;
   })().finally(() => { running = null; });
   return running;

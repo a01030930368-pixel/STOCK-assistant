@@ -1845,3 +1845,36 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
   .chart-grid.n4 .chart-cell-right .segment, .chart-grid.n9 .chart-cell-right .segment, .chart-grid.n16 .chart-cell-right .segment { width: 100%; }
   .chart-grid.n4 .chart-cell-right input, .chart-grid.n9 .chart-cell-right input, .chart-grid.n16 .chart-cell-right input { padding: 4px 8px; font-size: 0.78rem; }
 }
+.sr-pass { padding: 10px 12px; border-color: #2f5a4a; background: #101a16; display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; }
+.sr-pass.none { border-color: #5a4a22; background: #1a160d; display: block; }
+.sr-pass-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.sr-pass-name { color: var(--fg); min-width: 120px; }
+/* AI 분석 탭 v2: 한 문장 · 카드 3장 · 가격 사다리 */
+.sr-headline { padding: 14px 16px; background: #17150f; border-color: #4a3f28; }
+.sr-headline p { margin: 0 0 4px; font-size: 1.02rem; line-height: 1.65; color: #efe6cf; }
+.sr-headline .muted { font-size: 0.74rem; }
+.sr-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+.sr-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; background: var(--surface); }
+.sr-card.sup { border-top: 3px solid #5fbf9a; } .sr-card.res { border-top: 3px solid #e8806f; }
+.sr-card .big { font-size: 1.25rem; font-weight: 700; color: var(--fg); }
+.sr-card .big.up { color: var(--up); } .sr-card .big.down { color: var(--down); }
+.sr-card .big small { font-size: 0.8rem; font-weight: 500; }
+.sr-dots { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.sr-dots i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.sr-dots i.ok { background: #5fbf9a; } .sr-dots i.no { background: #5a5852; } .sr-dots i.wait { border: 1px solid var(--muted); }
+.sr-dots .muted { margin-left: 4px; font-size: 0.76rem; }
+.sr-ladder { display: flex; flex-direction: column; gap: 4px; }
+.sr-rung { display: grid; grid-template-columns: 110px 100px 64px 1fr; gap: 4px 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 0.85rem; }
+.sr-rung.resistance { border-left: 3px solid #e8806f; } .sr-rung.support { border-left: 3px solid #5fbf9a; } .sr-rung.at { border-left: 3px solid var(--accent); }
+.sr-rung.now { border-color: var(--accent); background: #17150f; grid-template-columns: 110px 100px 1fr; }
+.sr-rung.now .sr-price { font-size: 1.05rem; color: var(--accent); }
+.sr-rung-rec { grid-column: 1 / -1; }
+.sr-bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.sr-bar i { display: block; height: 100%; border-radius: 3px; opacity: 0.7; }
+.sr-bar i.res { background: #e8806f; } .sr-bar i.sup { background: #5fbf9a; }
+@media (max-width: 720px) {
+  .sr-cards { grid-template-columns: 1fr; }
+  .sr-rung { grid-template-columns: 1fr auto auto; }
+  .sr-rung .sr-bar { grid-column: 1 / -1; }
+  .sr-rung.now { grid-template-columns: 1fr auto auto; }
+}
