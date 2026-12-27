@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, SeriesMarker, Time } from "lightweight-charts";
 import type { Candle } from "@/lib/candles";
 import type { Mark } from "@/lib/drawings";
-import { analyze, gradeMark, LOOKBACK, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
+import { analyze, gradeMark, LOOKBACK, plainSentence, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
 import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/srTournament";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
@@ -14,6 +14,19 @@ const WIDTH = { 강: 2, 중: 1, 약: 1 } as const;
 
 type Check = { stats: CheckStats; tournament?: Tournament; stocks: number; at: string };
 const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+
+function Rung({ l, fmt, maxPct, rec }: { l: SrLevel; fmt: (v: number) => string; maxPct: number; rec: ReactNode }) {
+  const res = l.side === "resistance";
+  return (
+    <div className={`sr-rung ${l.side}`}>
+      <span className="sr-rung-kind">{res ? "▲ 저항" : l.side === "support" ? "▼ 지지" : "● 닿음"} <span className={`sr-badge s${l.strength}`}>{l.strength}</span></span>
+      <b className="sr-price">{fmt(l.price)}</b>
+      <span className={l.pct > 0 ? "up" : "down"}>{signed(l.pct)}</span>
+      <span className="sr-bar"><i style={{ width: `${Math.min(100, (Math.abs(l.pct) / maxPct) * 100)}%` }} className={res ? "res" : "sup"} /></span>
+      <span className="sr-rung-rec">{rec}</span>
+    </div>
+  );
+}
 
 export function rateOf(stats: CheckStats | undefined, key: CheckKey): { rate: number; n: number } | null {
   const s = stats?.[key];
@@ -74,14 +87,17 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         priceFormat: { type: "custom", formatter: fmt, minMove: 0.01 },
       });
       price.setData(bars.map((b) => ({ time: b.day as Time, open: b.open, high: b.high, low: b.low, close: b.close })));
+      // 줄 이름표에 "몇 번 튕김"을 바로 붙이고, 닿은 날은 ▲▼(튕김)·회색 화살표(뚫림)로 표시해요.
       const markers: SeriesMarker<Time>[] = [];
       for (const l of a.levels) {
         const color = l.side === "resistance" ? RES : SUP;
+        const kind = l.side === "resistance" ? "저항" : l.side === "support" ? "지지" : "닿음";
         price.createPriceLine({ price: l.price, color, lineWidth: WIDTH[l.strength], lineStyle: l.strength === "약" ? lc.LineStyle.Dotted : lc.LineStyle.Dashed,
-          axisLabelVisible: true, title: `${l.strength} ${l.side === "resistance" ? "저항" : l.side === "support" ? "지지" : "닿음"}` });
+          axisLabelVisible: true, title: `${l.strength} ${kind} · ${l.held}번 튕김` });
         for (const t of l.touches) {
           const low = Math.abs(bars[t.i]?.low - t.price) < Math.abs(bars[t.i]?.high - t.price);
-          markers.push({ time: t.day as Time, position: low ? "belowBar" : "aboveBar", shape: "circle", size: 0.6, color: t.held === false ? MUTED : color });
+          if (t.held === false) markers.push({ time: t.day as Time, position: low ? "belowBar" : "aboveBar", shape: low ? "arrowDown" : "arrowUp", size: 0.8, color: MUTED, text: "뚫림" });
+          else markers.push({ time: t.day as Time, position: low ? "belowBar" : "aboveBar", shape: low ? "arrowUp" : "arrowDown", size: 0.8, color });
         }
       }
       markers.sort((x, y) => String(x.time).localeCompare(String(y.time)));
@@ -92,8 +108,6 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   }, [a, bars, fmt]);
 
   if (!a) return <p className="muted chart-empty">일봉이 30개보다 적어서 아직 분석할 게 없어요.</p>;
-  const near = [a.resistance, a.support].filter((x): x is SrLevel => Boolean(x));
-  const others = a.levels.filter((l) => !near.includes(l));
   const stats = check && check !== "loading" ? check.stats : undefined;
   const base = rateOf(stats, "아무 값");
   const tour = check && check !== "loading" ? check.tournament : undefined;
@@ -108,11 +122,21 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const pct = (x: number) => signed((x / a.current - 1) * 100);
   const halfText = (h: Half) => (h.rate === null ? "-" : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
 
+  const rec = (l: SrLevel) => (
+    <span className="sr-dots" title={`닿음 ${l.touches.length} · 튕김 ${l.held} · 뚫림 ${l.broken}`}>
+      {l.touches.map((t, k) => <i key={k} className={t.held === true ? "ok" : t.held === false ? "no" : "wait"} />)}
+      <span className="muted">{l.touches.length}번 닿아 {l.held}번 튕김{l.broken ? ` · ${l.broken}번 뚫림` : ""}</span>
+    </span>
+  );
+  const up = a.resistance && a.resistance !== a.support ? a.resistance : null;
+  const ladder = [...a.levels].sort((x, y) => y.price - x.price);
+  const maxPct = Math.max(1, ...ladder.map((l) => Math.abs(l.pct)));
+
   return (
     <div className="sr">
-      <div className="sr-sum panel">
-        <div className="sr-line"><b>{a.summary}</b></div>
-        <p className="muted">{a.trend.why}</p>
+      <div className="sr-headline panel">
+        <p>{plainSentence(a, fmt)}</p>
+        <span className="muted">AI가 아니라 앱이 최근 1년 일봉으로 계산한 거예요.</span>
       </div>
       {tour && (
         <div className={passed.length ? "sr-pass panel" : "sr-pass none panel"}>
@@ -136,38 +160,38 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
       )}
       <div ref={box} className="sr-canvas" />
       <p className="sr-legend muted">
-        <span style={{ color: SUP }}>━ 지지</span> <span style={{ color: RES }}>━ 저항</span> · 굵을수록 강해요 · 점은 그 줄에 닿았던 날(회색 점은 뚫린 날)
+        <span style={{ color: SUP }}>━ 지지(받침)</span> <span style={{ color: RES }}>━ 저항(천장)</span> · 굵을수록 강해요 ·
+        <span style={{ color: SUP }}> ▲</span><span style={{ color: RES }}>▼</span> 줄에 닿고 튕겨 나간 날 · <span>회색 화살표</span> 줄을 뚫고 지나간 날
       </p>
 
-      <h3 className="sr-h">지지·저항 <span className="muted">최근 1년 일봉</span></h3>
-      {a.levels.length === 0 ? <p className="muted">두 번 넘게 닿은 값대가 없어요. 줄이 뚜렷하지 않은 차트예요.</p> : (
-        <div className="sr-list">
-          {[...near, ...others].map((l) => {
-            const r = rateOf(stats, l.strength);
-            return (
-              <div key={l.price} className={`sr-row ${l.side}`}>
-                <span className={`sr-badge s${l.strength}`}>{l.strength}</span>
-                <span className="sr-kind">{l.side === "resistance" ? "저항" : l.side === "support" ? "지지" : "지금 닿음"}</span>
-                <b className="sr-price">{fmt(l.price)}</b>
-                <span className={l.pct > 0 ? "up" : "down"}>{signed(l.pct)}</span>
-                <span className="muted sr-touch">닿음 {l.touches.length} · 버팀 {l.held} · 뚫림 {l.broken}{l.flipped ? " · 역할 바뀜" : ""}</span>
-                {r && r.n >= 30 && <span className="muted sr-rate">과거 '{l.strength}' 줄 {r.rate.toFixed(0)}% 버팀</span>}
-              </div>
-            );
-          })}
+      <div className="sr-cards">
+        <div className="sr-card">
+          <span className="muted">지금 흐름</span>
+          <b className={`big ${a.trend.dir === "up" ? "up" : a.trend.dir === "down" ? "down" : ""}`}>{a.trend.arrow} {a.trend.label}</b>
+          <span className="muted">{a.trend.why}</span>
         </div>
-      )}
+        <div className="sr-card sup">
+          <span className="muted">아래 받침(지지)</span>
+          {a.support ? (<>
+            <b className="big">{fmt(a.support.price)} <small className="down">{signed(a.support.pct)}</small></b>
+            <span><span className={`sr-badge s${a.support.strength}`}>{a.support.strength}</span> {rec(a.support)}</span>
+          </>) : <><b className="big">없음</b><span className="muted">1년 안에 받쳤던 줄이 없어요</span></>}
+        </div>
+        <div className="sr-card res">
+          <span className="muted">위 천장(저항)</span>
+          {up ? (<>
+            <b className="big">{fmt(up.price)} <small className="up">{signed(up.pct)}</small></b>
+            <span><span className={`sr-badge s${up.strength}`}>{up.strength}</span> {rec(up)}</span>
+          </>) : <><b className="big">없음</b><span className="muted">1년 안에 막았던 줄이 없어요</span></>}
+        </div>
+      </div>
 
-      <h3 className="sr-h">내가 그은 선</h3>
-      {graded.length === 0 ? <p className="muted">가격 탭에서 지지·저항선을 그으면 여기서 평가해 드려요.</p> : (
-        <div className="sr-list">
-          {graded.map(({ m, g }) => (
-            <div key={m.id} className="sr-row mine">
-              <span className="sr-kind">{m.kind === "support" ? "지지" : "저항"}</span>
-              <b className="sr-price">{fmt(m.low)}{m.high !== null ? ` ~ ${fmt(m.high)}` : ""}</b>
-              <span className="sr-verdict">{g.verdict}</span>
-            </div>
-          ))}
+      <h3 className="sr-h">가격 사다리 <span className="muted">지금 값이 줄들 사이 어디쯤인지</span></h3>
+      {ladder.length === 0 ? <p className="muted">두 번 넘게 닿은 값대가 없어요. 줄이 뚜렷하지 않은 차트예요.</p> : (
+        <div className="sr-ladder">
+          {ladder.filter((l) => l.price > a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} maxPct={maxPct} rec={rec(l)} />)}
+          <div className="sr-rung now"><span className="sr-rung-kind">● 지금</span><b className="sr-price">{fmt(a.current)}</b><span className="muted">{a.trend.arrow} {a.trend.label}</span></div>
+          {ladder.filter((l) => l.price <= a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} maxPct={maxPct} rec={rec(l)} />)}
         </div>
       )}
 
@@ -182,6 +206,20 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         <p className="meta">AI는 앱이 계산한 숫자만 설명해요. 사라·팔라는 말은 하지 않아요.</p>
       </div>
 
+      <details className="sr-how">
+        <summary>내가 그은 선 평가 {graded.length ? `(${graded.length}개)` : ""}</summary>
+        {graded.length === 0 ? <p className="muted">가격 탭에서 지지·저항선을 그으면 여기서 평가해 드려요.</p> : (
+          <div className="sr-list">
+            {graded.map(({ m, g }) => (
+              <div key={m.id} className="sr-row mine">
+                <span className="sr-kind">{m.kind === "support" ? "지지" : "저항"}</span>
+                <b className="sr-price">{fmt(m.low)}{m.high !== null ? ` ~ ${fmt(m.high)}` : ""}</b>
+                <span className="sr-verdict">{g.verdict}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
       <details className="sr-how">
         <summary>이 줄은 어떻게 찾았고, 얼마나 믿을 만한가요?</summary>
         <p>AI가 아니라 정해진 규칙으로 찾아요. 앞뒤 5봉 중 가장 높은(낮은) 꼭짓점을 모아, 값이 이 종목 하루 흔들림의 절반 안에 모인 곳을 한 줄로 묶어요. 두 번 넘게 닿아야 줄이 되고, 닿은 횟수·최근에 닿았는지·그때 거래량·역할이 바뀐 적 있는지·버틴 기록으로 강·중·약을 매겨요.</p>
