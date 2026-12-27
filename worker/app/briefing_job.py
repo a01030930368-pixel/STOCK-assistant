@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import psycopg
 
-from . import ai, asset_fill, bets, books, briefing, db, hotnews, links, prep, prices, telegram, terms
+from . import ai, asset_fill, bets, books, briefing, db, health, hotnews, links, prep, prices, telegram, terms
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -45,11 +45,14 @@ class BriefingJob:
         if not (self.cfg.telegram_bot_token and self.cfg.telegram_chat_id):
             return
         # 하나가 실패해도 나머지 알림은 그대로 보냅니다.
-        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews, self._earnings_prep):
+        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews, self._earnings_prep, self._health):
             try:
                 step(conn, now)
             except Exception:
                 log.exception("%s 알림 실패", step.__name__)
+
+    def _health(self, conn: psycopg.Connection, now: datetime) -> None:
+        health.send_weekly(conn, now, self._send, lambda k: db.notice_sent(conn, k), lambda k: db.mark_notice(conn, k))
 
     def _send(self, text: str) -> bool:
         return telegram.deliver(self.cfg.telegram_bot_token, self.cfg.telegram_chat_id, text, self.http)

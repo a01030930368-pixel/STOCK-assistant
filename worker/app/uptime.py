@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 
-from . import briefing, db, telegram
+from . import briefing, db, health, telegram
 from .config import Config
 from .market import KST
 
@@ -119,6 +119,7 @@ def on_start(conn: psycopg.Connection, now: datetime, woke: bool = False) -> Non
     pending = db.get_setting(conn, PENDING_KEY) or {}
     off = _parse(pending.get("off")) or last
     db.set_setting(conn, PENDING_KEY, {"off": off.isoformat(), "on": now.isoformat(), "woke": woke and not pending})
+    health.record_downtime(conn, off, now, woke and not pending)
     log.info("PC가 %s 꺼져 있었어요. 알림 시간에 텔레그램으로 알려요", duration(off, now))
 
 
@@ -151,6 +152,7 @@ def flush(cfg: Config, conn: psycopg.Connection, now: datetime, started: datetim
 def loop(cfg: Config, db_conn, started: datetime) -> None:
     checked = False
     prev: datetime | None = None
+    flushed: datetime | None = None
     while True:
         now = datetime.now(timezone.utc)
         try:
@@ -165,6 +167,9 @@ def loop(cfg: Config, db_conn, started: datetime) -> None:
             prev = now
             db.set_setting(conn, HEART_KEY, {"at": now.isoformat()})
             flush(cfg, conn, now, started)
+            if flushed is None or now - flushed >= timedelta(minutes=10):
+                health.flush(conn)  # 주간 앱 점검용 실패 횟수
+                flushed = now
         except Exception:
             log.exception("PC 켜짐 확인 실패")
             db_conn.check()

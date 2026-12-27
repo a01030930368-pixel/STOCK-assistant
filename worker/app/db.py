@@ -689,6 +689,17 @@ MIGRATIONS = [
     "CREATE INDEX IF NOT EXISTS stock_news_url ON stock_news (url)",
     "CREATE INDEX IF NOT EXISTS stock_news_real_url ON stock_news (real_url)",
     # 앱 안 기사 화면에서 AI가 다듬은 한국어 번역(한 번 다듬은 기사는 다시 AI를 부르지 않아요).
+    # 주간 앱 점검: 날마다 무슨 일이 몇 번 실패했는지, PC가 꺼져 있던 구간
+    """CREATE TABLE IF NOT EXISTS health_counts (
+         day DATE NOT NULL,
+         label TEXT NOT NULL,
+         count INT NOT NULL DEFAULT 0,
+         sample TEXT NOT NULL DEFAULT '',
+         PRIMARY KEY (day, label))""",
+    """CREATE TABLE IF NOT EXISTS downtimes (
+         off_at TIMESTAMPTZ PRIMARY KEY,
+         on_at TIMESTAMPTZ NOT NULL,
+         woke BOOLEAN NOT NULL DEFAULT false)""",
     """CREATE TABLE IF NOT EXISTS news_reads (
          url TEXT PRIMARY KEY,
          body JSONB NOT NULL,
