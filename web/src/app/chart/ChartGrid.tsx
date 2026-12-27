@@ -3,16 +3,21 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { IChartApi, ISeriesApi, LogicalRange, MouseEventParams, Time } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, LogicalRange, MouseEventParams, SeriesMarker, Time } from "lightweight-charts";
 import { aggregate, sma, type Candle, type Period } from "@/lib/candles";
 import { cleanSettings, DEFAULTS, type Settings } from "@/lib/indicators";
+import { analyze, type Analysis } from "@/lib/srLevels";
+import type { GridAi } from "@/lib/chartAiText";
 
 export type Cell = { ticker: string; name: string; market: "KR" | "US"; candles: Candle[] };
-type Layout = 1 | 2 | 4;
+export type Layout = 1 | 2 | 4 | 9 | 16;
+const LAYOUTS: Layout[] = [1, 2, 4, 9, 16];
 type Mounted = { chart: IChartApi; price: ISeriesApi<"Candlestick">; close: Map<string, number> };
 
 const SAVE_KEY = "chart-grid-v1"; // 이 기기에 마지막 배치(종목·칸 수·같이 움직이기)를 기억해요
 const UP = "#e8806f", DOWN = "#86a8e6", GOLD = "#c9a96b", MUTED = "#9b968b", LINE = "#1b1b1f";
+const SUP = "#5fbf9a", RES = "#e8806f";
+const fmtOf = (market: "KR" | "US") => (v: number) => (market === "US" ? `$${v.toFixed(2)}` : Math.round(v).toLocaleString("ko-KR"));
 const MA_COLORS = [GOLD, "#b48ead", "#7fb8a4", "#8a857b"];
 const PERIODS: { key: Period; label: string }[] = [{ key: "D", label: "일" }, { key: "W", label: "주" }, { key: "M", label: "월" }];
 const SHOWN: Record<Period, number> = { D: 130, W: 104, M: 60 }; // 처음 보이는 봉 수
@@ -25,6 +30,9 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [maOn, setMaOn] = useState(true);
   const mounted = useRef(new Map<number, Mounted>());
+  // 칸마다 앱이 규칙으로 찾은 흐름·지지·저항(AI 없음, 바로 계산)
+  const analyses = useMemo(() => cells.map((c) => (c.candles.length ? analyze(c.candles, null, fmtOf(c.market)) : null)), [cells]);
+  const [ai, setAi] = useState<{ grid?: GridAi; error?: string; loading?: boolean }>({});
   const busy = useRef(false); // 다른 칸을 따라 움직이는 중이면 되돌려 보내지 않아요
   const syncRef = useRef({ cross: syncCross, range: syncRange });
   syncRef.current = { cross: syncCross, range: syncRange };
@@ -54,6 +62,26 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
       localStorage.setItem(SAVE_KEY, JSON.stringify({ t: tickers, n: layout, cross: syncCross, range: syncRange, periods }));
     } catch { /* 무시 */ }
   }, [tickers, layout, syncCross, syncRange, periods]);
+
+  const shown = cells.slice(0, layout).filter((c) => c.candles.length >= 30).map((c) => c.ticker);
+  const shownKey = shown.join(",");
+  // 오늘 이 바둑판으로 받아 둔 해설이 있으면 바로 보여 줘요(AI는 부르지 않아요).
+  useEffect(() => {
+    setAi({});
+    if (!shownKey) return;
+    fetch("/chart/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tickers: shownKey.split(","), peek: true }) })
+      .then((r) => r.json()).then((j) => { if (j.grid) setAi({ grid: j.grid }); }).catch(() => undefined);
+  }, [shownKey]);
+  async function askAi() {
+    setAi({ loading: true });
+    try {
+      const r = await fetch("/chart/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tickers: shown }) });
+      const j = await r.json();
+      setAi(j.grid ? { grid: j.grid } : { error: j.error ?? "AI 해설을 못 받았어요" });
+    } catch {
+      setAi({ error: "연결이 끊겼어요. 다시 눌러 주세요" });
+    }
+  }
 
   function go(next: string[], n: Layout = layout) {
     router.push(`/chart?t=${encodeURIComponent(next.filter(Boolean).join(","))}&n=${n}`);
@@ -96,14 +124,23 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
         <h1>차트 <span className="muted chart-grid-sub">여러 종목을 한 화면에</span></h1>
         <div className="chart-grid-tools">
           <div className="segment small" role="radiogroup" aria-label="칸 수">
-            {([1, 2, 4] as const).map((n) => (
-              <button key={n} type="button" className={n === 4 ? "pc-only" : ""} aria-selected={layout === n} onClick={() => go(cells.map((c) => c.ticker), n)}>{n}칸</button>
+            {LAYOUTS.map((n) => (
+              <button key={n} type="button" aria-selected={layout === n} onClick={() => go(cells.map((c) => c.ticker), n)}>{n}칸</button>
             ))}
           </div>
           <button type="button" className={syncCross ? "chip-btn on" : "chip-btn"} aria-pressed={syncCross} onClick={() => setSyncCross((v) => !v)}>🔗 십자선 같이</button>
           <button type="button" className={syncRange ? "chip-btn on" : "chip-btn"} aria-pressed={syncRange} onClick={() => setSyncRange((v) => !v)}>🔗 기간 같이</button>
+          {shown.length > 0 && !ai.grid && (
+            <button type="button" className="chip-btn ai-all" disabled={ai.loading} onClick={askAi}>{ai.loading ? "해설 받는 중…" : `✨ 전체 AI 해설 (${shown.length}종목)`}</button>
+          )}
         </div>
       </div>
+      {(ai.grid?.overall || ai.error) && (
+        <div className="panel grid-ai">
+          {ai.grid?.overall ? <p><b>✨ AI</b> {ai.grid.overall}</p> : <p className="down">{ai.error}</p>}
+          {ai.grid && <p className="meta">앱이 계산한 흐름·지지·저항만 풀어 쓴 거예요. 사라·팔라는 말이 아니에요.</p>}
+        </div>
+      )}
       <datalist id="chart-grid-names">{options.map((o) => <option key={o.ticker} value={o.ticker}>{o.name}</option>)}</datalist>
       <div className={`chart-grid n${layout}`}>
         {slots.map((c, i) => (
@@ -127,16 +164,17 @@ export default function ChartGrid({ cells, layout, options, fromUrl }: { cells: 
                 </form>
               </span>
             </div>
+            {c && analyses[i] && <SrChip a={analyses[i]!} ticker={c.ticker} fmt={fmtOf(c.market)} line={ai.grid?.items[c.ticker]} />}
             {c && (c.candles.length < 2
               ? <p className="muted chart-empty">아직 이 종목 일봉이 없어요. 관심종목에 넣으면 워커가 받아 와요.</p>
-              : <Mini cell={c} period={periods[i] ?? "D"} settings={maOn ? settings : null} layout={layout}
+              : <Mini cell={c} analysis={analyses[i]} period={periods[i] ?? "D"} settings={maOn ? settings : null} layout={layout}
                   onMount={(m) => (m ? mounted.current.set(i, m) : mounted.current.delete(i))}
                   onCross={(t) => syncRef.current.cross && follow(i, "cross", t, null)}
                   onRange={(r) => syncRef.current.range && follow(i, "range", null, r)} />)}
           </div>
         ))}
       </div>
-      <p className="chart-foot">칸마다 종목을 바꿀 수 있어요. 🔗 기간 같이를 켜면 한 칸을 끌거나 확대할 때 다른 칸도 같이 움직이고, 일·주·월도 같이 바뀌어요. 그리기·지표는 종목 이름을 눌러 종목 화면에서 쓰세요.</p>
+      <p className="chart-foot">칸마다 종목을 바꿀 수 있어요. 🔗 기간 같이를 켜면 한 칸을 끌거나 확대할 때 다른 칸도 같이 움직이고, 일·주·월도 같이 바뀌어요. 그리기·지표는 종목 이름을 눌러 종목 화면에서 쓰세요. 칸 위의 흐름·지지·저항 줄은 AI가 아니라 앱이 정해진 규칙으로 찾은 거예요. 누르면 그 종목의 AI 분석 탭이 열려요.</p>
     </>
   );
 }
@@ -148,8 +186,22 @@ function Change({ candles }: { candles: Candle[] }) {
   return <span className={pct > 0 ? "up" : pct < 0 ? "down" : ""}>{pct > 0 ? "+" : ""}{pct.toFixed(2)}%</span>;
 }
 
-function Mini({ cell, period, settings, layout, onMount, onCross, onRange }: {
-  cell: Cell; period: Period; settings: Settings | null; layout: Layout;
+// 칸 머리 아래 한 줄: 흐름 화살표 + 가장 가까운 지지·저항. 누르면 그 종목의 AI 분석 탭으로 가요.
+function SrChip({ a, ticker, fmt, line }: { a: Analysis; ticker: string; fmt: (v: number) => string; line?: string }) {
+  const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+  return (
+    <Link href={`/stock/${encodeURIComponent(ticker)}?tab=ai#chart`} className="sr-chip" title="AI 분석 탭에서 자세히 보기">
+      <span className={`trend ${a.trend.dir}`}>{a.trend.arrow} {a.trend.label}</span>
+      {a.support && <span style={{ color: SUP }}>{a.support.strength} 지지 {fmt(a.support.price)} {pct(a.support.pct)}</span>}
+      {a.resistance && a.resistance !== a.support && <span style={{ color: RES }}>{a.resistance.strength} 저항 {fmt(a.resistance.price)} {pct(a.resistance.pct)}</span>}
+      {!a.support && !a.resistance && <span className="muted">뚜렷한 줄 없음</span>}
+      {line && <span className="sr-chip-ai">✨ {line}</span>}
+    </Link>
+  );
+}
+
+function Mini({ cell, analysis, period, settings, layout, onMount, onCross, onRange }: {
+  cell: Cell; analysis: Analysis | null; period: Period; settings: Settings | null; layout: Layout;
   onMount: (m: Mounted | null) => void; onCross: (t: Time | null) => void; onRange: (r: LogicalRange | null) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -181,6 +233,16 @@ function Mini({ cell, period, settings, layout, onMount, onCross, onRange }: {
         priceFormat: { type: "custom", formatter: fmt, minMove: cell.market === "US" ? 0.01 : 1 },
       });
       price.setData(bars.map((b) => ({ time: b.day as Time, open: b.open, high: b.high, low: b.low, close: b.close })));
+      // 가장 가까운 지지·저항을 얇게 긋고, 일봉이면 그 줄에 닿았던 날에 점을 찍어요.
+      const near = [analysis?.support, analysis?.resistance].filter((l, k, arr): l is NonNullable<typeof l> => Boolean(l) && arr.indexOf(l) === k);
+      const dots: SeriesMarker<Time>[] = [];
+      for (const l of near) {
+        const color = l.side === "resistance" ? RES : SUP;
+        price.createPriceLine({ price: l.price, color, lineWidth: l.strength === "강" ? 2 : 1, lineStyle: lc.LineStyle.Dashed, axisLabelVisible: false, title: "" });
+        if (period === "D") for (const t of l.touches) dots.push({ time: t.day as Time, position: l.side === "resistance" ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: t.held === false ? MUTED : color });
+      }
+      dots.sort((x, y) => String(x.time).localeCompare(String(y.time)));
+      if (dots.length) lc.createSeriesMarkers(price, dots);
       const closes = bars.map((b) => b.close);
       settings?.ma.forEach((n, k) => {
         const v = sma(closes, n);
@@ -208,6 +270,6 @@ function Mini({ cell, period, settings, layout, onMount, onCross, onRange }: {
     };
     // fmt는 market과 같이 바뀌어요.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bars, settings, layout, period]);
+  }, [bars, settings, layout, period, analysis]);
   return <div ref={box} className="chart-cell-canvas" />;
 }

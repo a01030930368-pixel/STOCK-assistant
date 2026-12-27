@@ -48,9 +48,10 @@ const kst = (d: Date) => d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", mon
 const seenTime = (d: Date) => d.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
 const seenSameDay = (f: { day: string; seen_at: Date }) => f.seen_at.toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }) === f.day;
 
-export default async function StockPage({ params, searchParams }: { params: Promise<{ ticker: string }>; searchParams: Promise<{ brief?: string }> }) {
+export default async function StockPage({ params, searchParams }: { params: Promise<{ ticker: string }>; searchParams: Promise<{ brief?: string; tab?: string }> }) {
   const ticker = decodeURIComponent((await params).ticker).toUpperCase();
-  const showBrief = (await searchParams).brief === "1";
+  const sp = await searchParams;
+  const showBrief = sp.brief === "1";
   const [found] = await query<Stock>(
     `SELECT s.ticker, s.name, s.market, p.id AS position_id,
        EXISTS (SELECT 1 FROM watchlist w WHERE w.ticker = s.ticker) AS watched,
@@ -237,9 +238,9 @@ export default async function StockPage({ params, searchParams }: { params: Prom
       {comment && <div className="panel ai-panel"><AiNote c={comment} title={<span className="label">AI 한마디</span>} /></div>}
       {stock.position_id && <p><Link href={`/journal/${stock.position_id}`}>매매일지 보기</Link></p>}
 
-      <h2>차트 · 메모 · 가격 알림</h2>
+      <h2 id="chart">차트 · 메모 · 가격 알림</h2>
       <ChartMemo ticker={ticker} name={stock.name} current={stock.cur === null ? null : Number(stock.cur)} market={stock.market} candles={candles} minutes={minutes} memos={memos} trades={trades} levels={levels} today={today} marks={marks} doodles={doodles} shapes={shapes}
-        statements={statements} shares={shares} />
+        statements={statements} shares={shares} initialMode={sp.tab === "ai" ? "ai" : undefined} />
 
       {stock.market === "KR" && (
         <>

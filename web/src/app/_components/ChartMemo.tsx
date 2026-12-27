@@ -9,6 +9,7 @@ import {
 } from "@/lib/drawings";
 import { Drawings, RESIST, SUPPORT, type Stroke } from "./chartDrawings";
 import BandChart from "./BandChart";
+import ChartAnalysis from "./ChartAnalysis";
 import type { BandKind } from "@/lib/bands";
 import type { StatementRow } from "@/lib/statements";
 import { aggregate, aggregateMinutes, bollinger, bucketOf, MINUTES, rsi, sma, type Candle, type MinuteCandle, type Period } from "@/lib/candles";
@@ -97,18 +98,20 @@ const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
 const scrolling = (on: boolean, big: boolean) => ({ mouseWheel: on, pressedMouseMove: on, horzTouchDrag: on, vertTouchDrag: on && big });
 const compact = (v: number): string => (v < 0 ? `−${compact(-v)}` : v >= 1e12 ? `${(v / 1e12).toFixed(1)}조` : v >= 1e8 ? `${(v / 1e8).toFixed(1)}억` : v >= 1e4 ? `${(v / 1e4).toFixed(0)}만` : v.toLocaleString("ko-KR"));
 
-export default function ChartMemo({ ticker, name, market, candles, minutes, memos, trades, levels, today, current, marks: savedMarks, doodles: savedDoodles, statements = [], shares = null, shapes: savedShapes = [], practice, footer }: {
+export default function ChartMemo({ ticker, name, market, candles, minutes, memos, trades, levels, today, current, marks: savedMarks, doodles: savedDoodles, statements = [], shares = null, shapes: savedShapes = [], practice, footer, initialMode }: {
   ticker: string; name: string; market: string; candles: Candle[]; minutes: MinuteCandle[]; memos: Memo[]; trades: Trade[]; levels: Level[]; today: string;
   current: number | null; marks: Mark[]; doodles: Doodle[]; statements?: StatementRow[]; shares?: number | null; shapes?: Shape[];
   // 연습하기: 그린 것은 저장하지 않고 이 화면에서만 써요. blind면 날짜·가격대를 가려요.
   practice?: { blind: boolean };
   // 차트 아래에 붙는 줄(연습하기 버튼). 크게 보기에서도 같이 보여요.
   footer?: ReactNode;
+  // 바둑판 차트에서 칸을 누르면 AI 분석 탭으로 바로 열어요.
+  initialMode?: "ai";
 }) {
   const local = useRef(-1); // 연습하기에서 그린 것의 임시 번호
   const nextLocal = () => local.current--;
   const tickMarket = practice?.blind ? "US" : market;
-  const [mode, setMode] = useState<"price" | BandKind>("price");
+  const [mode, setMode] = useState<"price" | BandKind | "ai">(initialMode ?? "price");
   const [menu, setMenu] = useState<null | "ind" | "show">(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   // 메뉴 밖을 누르면 접어요.
@@ -939,7 +942,7 @@ export default function ChartMemo({ ticker, name, market, candles, minutes, memo
               </div>
             )}
             {!practice && <div className="segment small modes" role="tablist" aria-label="차트 종류">
-              {([["price", "가격"], ["per", "PER 밴드"], ["pbr", "PBR 밴드"]] as const).map(([k, label]) => (
+              {([["price", "가격"], ["per", "PER 밴드"], ["pbr", "PBR 밴드"], ["ai", "✨ AI 분석"]] as const).map(([k, label]) => (
                 <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => { setMode(k); setMenu(null); setTool("none"); }}>{label}</button>
               ))}
             </div>}
@@ -963,7 +966,9 @@ export default function ChartMemo({ ticker, name, market, candles, minutes, memo
             )}
           </div>
         )}
-        {mode !== "price" ? (
+        {mode === "ai" ? (
+          <ChartAnalysis ticker={ticker} market={market} candles={candles} current={current} marks={marks} />
+        ) : mode !== "price" ? (
           <BandChart kind={mode} candles={candles} statements={statements} shares={shares} market={market} current={current} fmt={fmt} />
         ) :         bars.length < 2 ? (
           <p className="muted chart-empty">

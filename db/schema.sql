@@ -852,6 +852,16 @@ CREATE TABLE news_reads (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 차트 AI 해설(하루 한 번만 부르고 저장)
+CREATE TABLE chart_ai (
+  key         TEXT NOT NULL,
+  day         DATE NOT NULL,
+  body        JSONB NOT NULL,
+  model       TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (key, day)
+);
+
 -- 주간 앱 점검: 날마다 무슨 일이 몇 번 실패했는지
 CREATE TABLE health_counts (
   day     DATE NOT NULL,

@@ -1,12 +1,12 @@
 import { query } from "@/lib/db";
 import { marketOf } from "@/lib/journal";
 import type { Candle } from "@/lib/candles";
-import ChartGrid, { type Cell } from "./ChartGrid";
+import ChartGrid, { type Cell, type Layout } from "./ChartGrid";
 
 export const dynamic = "force-dynamic";
 
 const safe = <T,>(sql: string, params: unknown[] = []) => query<T>(sql, params).catch(() => [] as T[]);
-const MAX = 4;
+const MAX = 16;
 const DAYS = 1500; // 칸마다 넘겨 주는 일봉(약 4년). 월봉도 볼 만큼
 
 type Known = { ticker: string; name: string };
@@ -37,13 +37,14 @@ export default async function ChartPage({ searchParams }: { searchParams: Promis
     );
     tickers = top.map((r) => r.ticker);
   }
-  const n = [1, 2, 4].includes(Number(sp.n)) ? Number(sp.n) : Math.min(4, Math.max(1, tickers.length >= 3 ? 4 : tickers.length));
+  const n = [1, 2, 4, 9, 16].includes(Number(sp.n)) ? Number(sp.n) : Math.min(4, Math.max(1, tickers.length >= 3 ? 4 : tickers.length));
 
-  const cells: Cell[] = [];
-  for (const ticker of tickers) {
-    const rows = await safe<{ day: string; open: string | null; high: string | null; low: string | null; close: string; volume: string | null }>(
+  // 칸이 많아도 빨리 뜨게 종목마다 따로 동시에 받아요.
+  // 지금 칸 수보다 뒤에 있는 종목은 이름만 기억해 두고(칸을 늘리면 다시 보여요) 일봉은 받지 않아요.
+  const cells: Cell[] = await Promise.all(tickers.map(async (ticker, i) => {
+    const rows = i >= n ? [] : await safe<{ day: string; open: string | null; high: string | null; low: string | null; close: string; volume: string | null }>(
       `SELECT * FROM (SELECT to_char(day, 'YYYY-MM-DD') AS day, open, high, low, close, volume FROM price_history WHERE ticker = $1 ORDER BY day DESC LIMIT $2) t ORDER BY day`,
-      [ticker, DAYS],
+      [ticker, n >= 9 ? 800 : DAYS],
     );
     const candles = rows.map<Candle>((p) => {
       const close = Number(p.close);
@@ -52,8 +53,8 @@ export default async function ChartPage({ searchParams }: { searchParams: Promis
         open: p.open === null ? close : Number(p.open), high: p.high === null ? close : Number(p.high), low: p.low === null ? close : Number(p.low),
       };
     });
-    cells.push({ ticker, name: nameOf.get(ticker) ?? ticker, market: marketOf(ticker, "US"), candles });
-  }
+    return { ticker, name: nameOf.get(ticker) ?? ticker, market: marketOf(ticker, "US"), candles };
+  }));
 
-  return <ChartGrid cells={cells} layout={n as 1 | 2 | 4} options={names} fromUrl={Boolean(sp.t)} />;
+  return <ChartGrid cells={cells} layout={n as Layout} options={names} fromUrl={Boolean(sp.t)} />;
 }

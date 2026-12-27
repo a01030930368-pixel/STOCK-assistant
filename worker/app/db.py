@@ -705,6 +705,14 @@ MIGRATIONS = [
          body JSONB NOT NULL,
          model TEXT NOT NULL DEFAULT '',
          created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
+    # 차트 AI 해설: 같은 날 같은 종목(또는 같은 바둑판)은 다시 AI를 부르지 않아요.
+    """CREATE TABLE IF NOT EXISTS chart_ai (
+         key TEXT NOT NULL,
+         day DATE NOT NULL,
+         body JSONB NOT NULL,
+         model TEXT NOT NULL DEFAULT '',
+         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+         PRIMARY KEY (key, day))""",
 ]
 
 
@@ -972,6 +980,7 @@ def prune_news(conn: psycopg.Connection) -> None:
     """'중요' 탭에 지난 소식도 모아 보여 주려고 1년 동안 남겨 둬요. 한 시간에 한 번만 지워요(종목마다 지우면 느려져요)."""
     conn.execute("DELETE FROM stock_news WHERE published_at < now() - interval '365 days'")
     conn.execute("DELETE FROM news_reads WHERE created_at < now() - interval '365 days'")
+    conn.execute("DELETE FROM chart_ai WHERE day < current_date - 30")
 
 
 def untranslated_news(conn: psycopg.Connection, limit: int = 40) -> list[tuple[str, str, str, str | None, str, str | None]]:
