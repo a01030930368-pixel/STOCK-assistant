@@ -54,8 +54,8 @@ export function pivots(bars: Candle[], k = K): { i: number; price: number; kind:
 
 // 줄에 닿은 뒤(i봉) 무엇이 먼저 왔는지: 줄에서 폭의 2배만큼 튕겨 나가면 "버팀"(true),
 // 그 전에 종가가 줄을 폭만큼 뚫으면 "뚫림"(false). 20봉 안에 둘 다 없거나 아직 모르면 null.
-export function heldAfter(bars: Candle[], i: number, price: number, kind: "high" | "low", tol: number): boolean | null {
-  for (let j = i; j < bars.length && j <= i + AFTER; j++) {
+export function heldAfter(bars: Candle[], i: number, price: number, kind: "high" | "low", tol: number, after = AFTER): boolean | null {
+  for (let j = i; j < bars.length && j <= i + after; j++) {
     const b = bars[j];
     if (kind === "low" && b.close < price * (1 - tol)) return false;
     if (kind === "high" && b.close > price * (1 + tol)) return false;

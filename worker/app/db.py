@@ -1380,7 +1380,7 @@ def save_screener(conn: psycopg.Connection, market: str, rows) -> None:
             )
 
 
-def save_minutes(conn: psycopg.Connection, ticker: str, bars, keep_days: int = 8) -> None:
+def save_minutes(conn: psycopg.Connection, ticker: str, bars, keep_days: int = 90) -> None:
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO minute_bars (ticker, ts, open, high, low, close, volume) VALUES (%s, %s, %s, %s, %s, %s, %s)

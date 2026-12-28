@@ -14,7 +14,7 @@ import { ZONE_LABEL, type Entry, type Zone } from "@/lib/myEntries";
 const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOLD = "#c9a96b";
 const SUP = "#5fbf9a", RES = "#e8806f";
 
-type Check = { stats: CheckStats; tournament?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
+type Check = { stats: CheckStats; tournament?: Tournament; fast?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
 type Mine = { mine: Entry[]; all: Zone[]; total: number };
 const signed = (v: number) => (Math.abs(v) < 0.05 ? "0.0%" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 
@@ -125,12 +125,14 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const base = rateOf(stats, "아무 값");
   const tour = check && check !== "loading" ? check.tournament : undefined;
   const results = tour ? RULES.map((r) => ({ r, v: verdict(tour[r.key]) })) : [];
-  const passed = results.filter((x) => x.v.pass).map(({ r, v }) => {
+  const fastTour = check && check !== "loading" ? check.fast : undefined;
+  const fastResults = fastTour ? RULES.map((r) => ({ r, v: verdict(fastTour[r.key]), short: true })) : [];
+  const passed = [...results.map((x) => ({ ...x, short: false })), ...fastResults].filter((x) => x.v.pass).map(({ r, v, short }) => {
     const cur = a.current, tol = tolOf(candles.slice(-LOOKBACK));
     const vals = candidates(r.key, candles);
     const below = vals.filter((x) => x < cur * (1 - tol / 2) && x > cur * 0.8).sort((x, y) => y - x)[0];
     const above = vals.filter((x) => x > cur * (1 + tol / 2) && x < cur * 1.2).sort((x, y) => x - y)[0];
-    return { r, v, below, above };
+    return { r, v, below, above, short };
   });
   const pct = (x: number) => signed((x / a.current - 1) * 100);
   const sigs = check && check !== "loading" && check.signals ? SIGNALS.map((x) => ({ x, v: sigVerdict(check.signals![x.key], x.lowerWins, x.mean) })) : [];
@@ -163,9 +165,9 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
           {passed.length ? (
             <>
               <b>✅ 과거 검증을 통과한 줄</b>
-              {passed.map(({ r, v, below, above }) => (
-                <div key={r.key} className="sr-pass-row">
-                  <span className="sr-pass-name">{r.name}</span>
+              {passed.map(({ r, v, below, above, short }) => (
+                <div key={r.key + (short ? "-fast" : "")} className="sr-pass-row">
+                  <span className="sr-pass-name">{r.name}{short ? " · 닿은 뒤 3일" : ""}</span>
                   {below !== undefined && <span style={{ color: SUP }}>지지 {fmt(below)} {pct(below)}</span>}
                   {above !== undefined && <span style={{ color: RES }}>저항 {fmt(above)} {pct(above)}</span>}
                   {below === undefined && above === undefined && <span className="muted">지금 값 근처(±20%)엔 없어요</span>}
@@ -331,6 +333,21 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
             </div>
           </>
         )}
+        {fastResults.length > 0 && (
+          <>
+            <p><b>바로 다음 며칠 시험</b>: 위와 같은 줄인데, 열흘 안에 닿은 줄만 보고 닿은 뒤 3일 안에 튕겼는지 셌어요(일봉 마감 기준). 통과 기준은 위와 같아요.</p>
+            <div className="table-wrap">
+              <table className="sr-check">
+                <thead><tr><th>규칙</th><th>무리 1 (3일 안에 튕김 vs 아무 값)</th><th>무리 2</th><th>통과</th></tr></thead>
+                <tbody>
+                  {fastResults.map(({ r, v }) => (
+                    <tr key={r.key}><td title={r.text}>{r.name}</td><td>{halfText(v.a)}</td><td>{halfText(v.b)}</td><td>{v.pass ? "✅" : "–"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
         {sigs.length > 0 && (
           <>
             <p><b>선의 다른 쓸모 시험</b>: 튕김 말고 다른 걸 맞히는지 같은 방법(두 무리, 비교 대상과 견주기)으로 시험했어요.</p>
@@ -344,7 +361,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
                 </tbody>
               </table>
             </div>
-            <p className="muted">돌파·이탈은 20일 뒤 평균 수익률(비교: 선 없이 거래량 많이 오르거나 내린 날), 멈칫은 닿은 뒤 5일 동안 평소보다 덜 흔들린 비율, 손절은 20일 안에 걸린 비율(비교: 같은 거리에 둔 손절, 낮을수록 좋아요)이에요.</p>
+            <p className="muted">돌파·이탈은 20일 뒤 평균 수익률(비교: 선 없이 거래량 많이 오르거나 내린 날), 멈칫은 닿은 뒤 5일 동안 평소보다 덜 흔들린 비율, 손절은 20일 안에 걸린 비율(비교: 같은 거리에 둔 손절, 낮을수록 좋아요), 52주 고점 근처는 20일 뒤 평균 수익률(비교: 고점에서 먼 날)이에요.</p>
           </>
         )}
       </details>

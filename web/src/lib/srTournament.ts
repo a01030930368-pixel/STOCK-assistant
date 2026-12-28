@@ -5,7 +5,8 @@ import { aggregate, sma, type Candle } from "./candles";
 import { volumeProfile } from "./indicators";
 import { findLevels, heldAfter, LOOKBACK, pivots, tolOf, type SrLevel } from "./srLevels";
 
-export type RuleKey = "pivot" | "pivot6m" | "pivot2y" | "pivotRecent" | "pivot3" | "strong" | "high52" | "ma60" | "ma120" | "volume" | "weekly" | "round" | "box20";
+export type RuleKey = "pivot" | "pivot6m" | "pivot2y" | "pivotRecent" | "pivot3" | "strong" | "high52" | "ma60" | "ma120" | "volume" | "weekly" | "round" | "box20"
+  | "closePivot" | "bodyPivot" | "wickZone" | "vp6m" | "avgCost";
 export const RULES: { key: RuleKey; name: string; text: string }[] = [
   { key: "pivot", name: "꼭짓점 줄(지금 규칙)", text: "두 번 넘게 닿은 꼭짓점 묶음" },
   { key: "pivot6m", name: "꼭짓점 줄 · 6개월", text: "최근 6개월(125봉)에서만 찾은 꼭짓점 줄" },
@@ -20,6 +21,11 @@ export const RULES: { key: RuleKey; name: string; text: string }[] = [
   { key: "weekly", name: "주봉 꼭짓점", text: "주봉에서 앞뒤 3주 중 가장 높은·낮은 값" },
   { key: "round", name: "딱 떨어지는 가격", text: "100, 150, 50,000원처럼 끝자리가 0인 가격" },
   { key: "box20", name: "20일 최고·최저가", text: "최근 20일 동안 가장 높았던 값과 낮았던 값" },
+  { key: "closePivot", name: "종가 꼭짓점 줄", text: "꼬리 말고 종가로만 찾은 꼭짓점이 두 번 넘게 모인 값대" },
+  { key: "bodyPivot", name: "몸통 끝 줄", text: "캔들 몸통 위끝·아래끝(시가·종가 중 높은·낮은 값) 꼭짓점이 두 번 넘게 모인 값대" },
+  { key: "wickZone", name: "긴 꼬리 모인 값대", text: "꼬리가 몸통의 2배 넘게 길었던 날의 꼬리 끝이 두 번 넘게 모인 값대" },
+  { key: "vp6m", name: "6개월 매물대", text: "최근 6개월 거래량을 24칸으로 나눴을 때 가장 많이 거래된 3칸" },
+  { key: "avgCost", name: "추정 평균 매입가", text: "최근 120일 거래량으로 가중한 평균 가격(사람들이 평균적으로 산 값)" },
 ];
 
 export type Score = { held: number; broken: number; baseHeld: number; baseBroken: number };
@@ -38,6 +44,29 @@ export function groupOf(ticker: string): "a" | "b" {
 
 function roundStep(p: number): number {
   return Math.pow(10, Math.floor(Math.log10(p)) - 1) * 5;
+}
+
+// 값들을 가까운 것끼리(폭 tol 안) 묶어, min개 넘게 모인 묶음의 평균값만 줄로 써요.
+export function cluster(prices: number[], tol: number, min = 2): number[] {
+  const groups: number[][] = [];
+  for (const p of [...prices].sort((x, y) => x - y)) {
+    const g = groups[groups.length - 1];
+    if (g && Math.abs(p / (g.reduce((s, x) => s + x, 0) / g.length) - 1) <= tol) g.push(p);
+    else groups.push([p]);
+  }
+  return groups.filter((g) => g.length >= min).map((g) => g.reduce((s, x) => s + x, 0) / g.length);
+}
+
+// 꼬리가 몸통의 2배 넘고 폭(tol)보다 긴 날의 꼬리 끝
+export function longWicks(bars: Candle[], tol: number): number[] {
+  const out: number[] = [];
+  for (const b of bars) {
+    const body = Math.abs(b.close - b.open), top = Math.max(b.open, b.close), bottom = Math.min(b.open, b.close);
+    const need = Math.max(2 * body, tol * b.close);
+    if (bottom - b.low >= need) out.push(b.low);
+    if (b.high - top >= need) out.push(b.high);
+  }
+  return out;
 }
 
 // 규칙마다 t봉까지의 차트로 후보 값들을 내요.
@@ -71,6 +100,15 @@ export function candidates(rule: RuleKey, past: Candle[], found?: SrLevel[]): nu
       const x = bars.slice(-21, -1);
       return x.length ? [Math.max(...x.map((b) => b.high)), Math.min(...x.map((b) => b.low))] : [];
     }
+    case "closePivot": return cluster(pivots(bars.map((b) => ({ ...b, high: b.close, low: b.close }))).map((p) => p.price), tolOf(bars));
+    case "bodyPivot": return cluster(pivots(bars.map((b) => ({ ...b, high: Math.max(b.open, b.close), low: Math.min(b.open, b.close) }))).map((p) => p.price), tolOf(bars));
+    case "wickZone": { const tol = tolOf(bars); return cluster(longWicks(bars, tol), tol); }
+    case "vp6m": return volumeProfile(bars.slice(-125), 24).sort((x, y) => y.volume - x.volume).slice(0, 3).map((x) => (x.low + x.high) / 2);
+    case "avgCost": {
+      const x = bars.slice(-120);
+      const v = x.reduce((s, b) => s + (b.volume ?? 0), 0);
+      return v > 0 ? [x.reduce((s, b) => s + ((b.high + b.low + b.close) / 3) * (b.volume ?? 0), 0) / v] : [];
+    }
   }
 }
 
@@ -81,16 +119,18 @@ function noise(seed: number): number {
 }
 
 // 값이 오면(60봉 안) 버텼는지: true/false, 안 오거나 모르면 null
-function outcome(all: Candle[], t: number, price: number, kind: "low" | "high", tol: number, horizon: number): boolean | null {
+function outcome(all: Candle[], t: number, price: number, kind: "low" | "high", tol: number, horizon: number, after?: number): boolean | null {
   for (let j = t + 1; j <= t + horizon && j < all.length; j++) {
     const b = all[j];
     const touched = kind === "low" ? b.low <= price * (1 + tol / 2) : b.high >= price * (1 - tol / 2);
-    if (touched) return heldAfter(all, j, price, kind, tol);
+    if (touched) return heldAfter(all, j, price, kind, tol, after);
   }
   return null;
 }
 
-export function compete(ticker: string, all: Candle[], out: Tournament = emptyTournament(), step = 10, horizon = 60): Tournament {
+// 짧게 보기(fast): 10봉 안에 닿은 줄만, 닿은 뒤 3봉 안에 튕겼나로 세요. 일봉 마감 기준의 "바로 다음 며칠" 반응이에요.
+export const FAST = { horizon: 10, after: 3 };
+export function compete(ticker: string, all: Candle[], out: Tournament = emptyTournament(), step = 10, horizon = 60, fast?: Tournament): Tournament {
   const g = groupOf(ticker);
   for (let t = LOOKBACK; t < all.length - horizon - 20; t += step) {
     const past = all.slice(0, t + 1);
@@ -104,18 +144,20 @@ export function compete(ticker: string, all: Candle[], out: Tournament = emptyTo
       const above = vals.filter((v) => v > cur * (1 + tol) && v < cur * 1.15).sort((x, y) => x - y)[0];
       for (const [v, kind] of [[below, "low"], [above, "high"]] as const) {
         if (v === undefined) continue;
-        const s = out[r.key][g];
-        const h = outcome(all, t, v, kind, tol, horizon);
-        if (h === true) s.held++;
-        else if (h === false) s.broken++;
+        const s = out[r.key][g], f = fast?.[r.key][g];
+        const tally = (x: Score, h: boolean | null, base: boolean) => {
+          if (h === true) { if (base) x.baseHeld++; else x.held++; }
+          else if (h === false) { if (base) x.baseBroken++; else x.broken++; }
+        };
+        tally(s, outcome(all, t, v, kind, tol, horizon), false);
+        if (f) tally(f, outcome(all, t, v, kind, tol, FAST.horizon, FAST.after), false);
         // 비교용 아무 값 3개: 같은 쪽, 거리를 0.5~1.5배로 흔들고 이 규칙의 줄과 겹치지 않는 값
         for (let k = 0; k < 3; k++) {
           const dist = Math.abs(v / cur - 1) * (0.5 + noise(t * 31 + v + k * 7.77));
           const fake = kind === "low" ? cur * (1 - dist) : cur * (1 + dist);
           if (dist <= tol || vals.some((x) => Math.abs(x / fake - 1) <= tol)) continue;
-          const hb = outcome(all, t, fake, kind, tol, horizon);
-          if (hb === true) s.baseHeld++;
-          else if (hb === false) s.baseBroken++;
+          tally(s, outcome(all, t, fake, kind, tol, horizon), true);
+          if (f) tally(f, outcome(all, t, fake, kind, tol, FAST.horizon, FAST.after), true);
         }
       }
     }

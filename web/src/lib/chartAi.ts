@@ -98,16 +98,17 @@ export async function gridAi(tickers: string[], peek = false): Promise<GridAi | 
 }
 
 // 과거 검증 성적: 일봉이 400개 넘는 모든 종목(보유·관심·연습 563종목)으로 일주일에 한 번 계산해 저장해요.
-export type Check = { stats: CheckStats; tournament?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
+export type Check = { stats: CheckStats; tournament?: Tournament; fast?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
 let running: Promise<Check | null> | null = null;
 export async function checkStats(): Promise<Check | null> {
-  const r = await query<{ body: Check }>("SELECT body FROM chart_ai WHERE key = 'check4' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  const r = await query<{ body: Check }>("SELECT body FROM chart_ai WHERE key = 'check5' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
   if (r[0]) return r[0].body;
   running ??= (async () => {
     const tickers = await query<{ ticker: string }>(
       "SELECT ticker FROM price_history GROUP BY ticker HAVING count(*) >= 400 ORDER BY ticker LIMIT 800").catch(() => []);
     const stats = emptyStats();
     const tournament = emptyTournament();
+    const fast = emptyTournament();
     const coverage = emptyCoverage();
     const signals = emptySignals();
     let stocks = 0;
@@ -120,15 +121,15 @@ export async function checkStats(): Promise<Check | null> {
           open: p.open === null ? close : Number(p.open), high: p.high === null ? close : Number(p.high), low: p.low === null ? close : Number(p.low) };
       });
       backtest(candles, stats);
-      compete(ticker, candles, tournament);
+      compete(ticker, candles, tournament, 10, 60, fast);
       calibrate(candles, coverage);
       testSignals(ticker, candles, signals);
       stocks++;
       await new Promise((ok) => setImmediate(ok)); // 다른 화면이 멈추지 않게 종목마다 숨 돌려요
     }
     if (!stocks) return null;
-    const body: Check = { stats, tournament, coverage, signals, stocks, at: today() };
-    await save("check4", body, "rules");
+    const body: Check = { stats, tournament, fast, coverage, signals, stocks, at: today() };
+    await save("check5", body, "rules");
     return body;
   })().finally(() => { running = null; });
   return running;

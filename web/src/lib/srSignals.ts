@@ -8,12 +8,13 @@ import type { Candle } from "./candles";
 import { findLevels, LOOKBACK, tolOf } from "./srLevels";
 import { groupOf } from "./srTournament";
 
-export type SignalKey = "breakUp" | "breakDown" | "pause" | "stop";
+export type SignalKey = "breakUp" | "breakDown" | "pause" | "stop" | "nearHigh";
 export const SIGNALS: { key: SignalKey; name: string; text: string; lowerWins?: boolean; mean?: boolean }[] = [
   { key: "breakUp", name: "위 선 돌파", text: "여러 번 닿았던 위 선을 거래량 1.5배 이상과 함께 종가로 넘은 날, 20일 뒤 평균 수익률", mean: true },
   { key: "breakDown", name: "아래 선 이탈", text: "여러 번 닿았던 아래 선을 거래량 1.5배 이상과 함께 종가로 깬 날, 20일 뒤 평균 수익률(더 내려야 맞힌 것)", mean: true, lowerWins: true },
   { key: "pause", name: "선 근처 멈칫", text: "선에 닿은 뒤 5일 동안 움직인 폭이 그 종목 보통 폭보다 작았던 비율" },
   { key: "stop", name: "선 아래 손절", text: "선 바로 너머에 손절을 두었을 때 20일 안에 걸린 비율(낮을수록 좋아요)", lowerWins: true },
+  { key: "nearHigh", name: "52주 고점 근처", text: "종가가 1년 최고가의 95% 이상인 날, 20일 뒤 평균 수익률(비교: 그 밖의 날)", mean: true },
 ];
 
 export type Tally = { hit: number; n: number; baseHit: number; baseN: number; sum?: number; sq?: number; baseSum?: number; baseSq?: number };
@@ -77,6 +78,13 @@ export function testSignals(ticker: string, all: Candle[], out: Signals = emptyS
       else if (cur > prev) add(out.breakUp[g], fwd, true);
       if (down) add(out.breakDown[g], fwd, false);
       else if (cur < prev) add(out.breakDown[g], fwd, true);
+    }
+
+    // 52주 고점 근처: 20봉마다(창이 겹치지 않게) 1년 최고가 대비 위치로 나눠요.
+    if ((t - LOOKBACK) % 20 === 0) {
+      let hi = -Infinity;
+      for (let k = t - LOOKBACK + 1; k <= t; k++) hi = Math.max(hi, all[k].high);
+      add(out.nearHigh[g], fwd, !(cur >= hi * 0.95));
     }
 
     // 멈칫·손절: 20봉마다(창이 겹치지 않게) 가장 가까운 아래 선 / 위 선 하나씩.

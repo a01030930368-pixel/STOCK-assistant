@@ -162,7 +162,7 @@ export default async function StockPage({ params, searchParams }: { params: Prom
   );
   const tz = stock.market === "US" ? "America/New_York" : "Asia/Seoul";
   const minutes = (await safe<{ ts: Date; open: string; high: string; low: string; close: string; volume: string }>(
-    "SELECT ts, open, high, low, close, volume FROM minute_bars WHERE ticker = $1 ORDER BY ts",
+    "SELECT ts, open, high, low, close, volume FROM minute_bars WHERE ticker = $1 AND ts > now() - interval '8 days' ORDER BY ts",
     [ticker],
   )).map<MinuteCandle>((m) => ({
     t: wallClock(m.ts, tz), open: Number(m.open), high: Number(m.high), low: Number(m.low), close: Number(m.close), volume: Number(m.volume),
