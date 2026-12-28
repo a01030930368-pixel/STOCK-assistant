@@ -1908,3 +1908,9 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .sr-dots i.back { background: #5fbf9a; } .sr-dots i.beyond { background: #e8806f; }
 .sr-more { margin-left: auto; font-size: 0.78rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
 .sr-rung-log { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); }
+.buy-state { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 6px; }
+.buy-chip { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; font-size: 0.8rem; }
+.buy-chip b { font-size: 0.92rem; color: var(--fg); }
+.buy-chip b.good { color: #5fbf9a; } .buy-chip b.warn { color: #e0b25b; } .buy-chip b.up { color: var(--up); } .buy-chip b.down { color: var(--down); }
+.my-zones.two { grid-template-columns: repeat(2, 1fr); margin-top: 8px; }
+@media (max-width: 720px) { .my-zones.two { grid-template-columns: 1fr; } }

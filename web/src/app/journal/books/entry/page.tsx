@@ -13,6 +13,8 @@ import ChartShot, { type ShotBar } from "@/app/_components/ChartShot";
 import MacroCard, { SNAPSHOT_COLUMNS, type Snapshot } from "@/app/macro/MacroCard";
 import { fixedPct, usd, won } from "@/lib/format";
 import { rateGap } from "@/lib/macro";
+import type { Candle } from "@/lib/candles";
+import { buyState, stopText, zoneText } from "@/lib/buyState";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +150,33 @@ async function barsUntil(ticker: string, day: string): Promise<ShotBar[]> {
   });
 }
 
+// 그날 차트 상태용: 산 날까지 최근 520봉(약 2년)
+async function candlesUntil(ticker: string, day: string): Promise<Candle[]> {
+  const rows = await query<{ day: string; open: string | null; high: string | null; low: string | null; close: string; volume: string | null }>(
+    `SELECT * FROM (SELECT to_char(day, 'YYYY-MM-DD') AS day, open, high, low, close, volume FROM price_history
+     WHERE ticker = $1 AND day <= $2 ORDER BY day DESC LIMIT 520) x ORDER BY day`, [ticker, day]).catch(() => []);
+  return rows.map((b) => {
+    const c = Number(b.close);
+    return { day: b.day, open: Number(b.open ?? c), high: Number(b.high ?? c), low: Number(b.low ?? c), close: c, volume: b.volume === null ? null : Number(b.volume) };
+  });
+}
+
+function ChartState({ candles, day, price, stop, money }: { candles: Candle[]; day: string; price: number; stop: number; money: (v: number) => string }) {
+  const s = buyState(candles, day, price, stop);
+  if (!s) return <p className="muted">산 날까지 일봉이 60개보다 적어서 아직 계산할 수 없어요.</p>;
+  const band = s.band;
+  const bandText = !band ? "가까운 띠 없음"
+    : `${band.side === "support" ? "지지" : "저항"} 띠${band.kind === "in" ? " 안" : band.pct > 0 ? `까지 +${band.pct.toFixed(1)}%` : `까지 ${band.pct.toFixed(1)}%`} (${money(band.lo)}~${money(band.hi)})`;
+  return (
+    <div className="buy-state">
+      <div className="buy-chip"><span className="muted">흐름</span><b className={s.trend.dir === "up" ? "up" : s.trend.dir === "down" ? "down" : ""}>{s.trend.arrow} {s.trend.label}</b></div>
+      <div className="buy-chip"><span className="muted">20일 중 위치</span><b className={s.zone === "low" ? "good" : s.zone === "high" ? "warn" : ""}>{zoneText(s)}</b></div>
+      <div className="buy-chip"><span className="muted">가까운 띠</span><b className={band?.kind === "in" ? "good" : ""}>{bandText}</b></div>
+      <div className="buy-chip"><span className="muted">손절 위치</span><b className={s.stop?.closer ? "warn" : ""}>{s.stop ? stopText(s.stop) : "손절 없음"}</b></div>
+    </div>
+  );
+}
+
 type BuyRow = {
   day: string; quantity: string; price: string; reason: string; scenario: string; risk_1: string; risk_2: string; risk_3: string;
   weight_pct: string; stop_price: string; target_price: string; target_basis: string; macro_snapshot_id: number | null;
@@ -160,6 +189,7 @@ async function BuyView({ id, market, ticker }: { id: number; market: "KR" | "US"
   if (!r) notFound();
   const money = (v: string | number) => (market === "US" ? usd(v) : `${won(v)}원`);
   const bars = r.chart_png ? [] : await barsUntil(ticker, r.day);
+  const candles = await candlesUntil(ticker, r.day);
   const [memo] = r.macro_snapshot_id
     ? await query<Snapshot>(`SELECT ${SNAPSHOT_COLUMNS} FROM macro_snapshots WHERE id = $1`, [r.macro_snapshot_id])
     : [];
@@ -182,6 +212,8 @@ async function BuyView({ id, market, ticker }: { id: number; market: "KR" | "US"
         <div className="panel-title">그때 차트 <span className="muted">{r.day}까지 일봉</span></div>
         <ChartShot side="buy" entryId={id} bars={bars} day={r.day} price={Number(r.price)} saved={r.chart_png}
           lines={[{ price: Number(r.stop_price), kind: "down", title: "손절" }, { price: Number(r.target_price), kind: "up", title: "익절" }]} />
+        <div className="panel-title">그날 차트 상태 <span className="muted">{r.day}까지 일봉으로 계산</span></div>
+        <ChartState candles={candles} day={r.day} price={Number(r.price)} stop={Number(r.stop_price)} money={(v) => money(v)} />
       </section>
       <section className="panel">
         <div className="panel-title">그때 매크로 <span className="muted">{r.day} 기준</span></div>

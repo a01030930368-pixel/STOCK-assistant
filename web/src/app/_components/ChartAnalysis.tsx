@@ -8,7 +8,7 @@ import { analyze, gradeMark, LOOKBACK, plainSentence, tolOf, type CheckKey, type
 import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/srTournament";
 import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
 import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
-import { ZONE_LABEL, type Entry, type Zone } from "@/lib/myEntries";
+import { ZONE_LABEL, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
 import { bandNow, bandOpacity, reactions, type Reaction } from "@/lib/srReactions";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
@@ -16,7 +16,7 @@ const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOL
 const SUP = "#5fbf9a", RES = "#e8806f";
 
 type Check = { stats: CheckStats; tournament?: Tournament; fast?: Tournament; coverage?: Coverage; signals?: Signals; stocks: number; at: string };
-type Mine = { mine: Entry[]; all: Zone[]; total: number };
+type Mine = { mine: Entry[]; all: Zone[]; total: number; band?: BandSplit };
 const signed = (v: number) => (Math.abs(v) < 0.05 ? "0.0%" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 
 const OUTCOME = { back: "튕김", beyond: "뚫림", inside: "머묾" } as const;
@@ -325,6 +325,20 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
               </div>
             ))}
           </div>
+          {mine.band && (mine.band.inside.n + mine.band.outside.n) > 0 && (
+            <div className="my-zones two">
+              {([["inside", "지지·저항 띠 안에서 산 것"], ["outside", "띠 밖에서 산 것"]] as const).map(([k, label]) => {
+                const z = mine.band![k];
+                return (
+                  <div key={k} className={`my-zone ${k === "inside" ? "low" : "mid"}`}>
+                    <span className="muted">{label}</span>
+                    <b>{z.n}번</b>
+                    {z.n > 0 ? <span>20일 뒤 평균 <b className={(z.avg ?? 0) > 0 ? "up" : "down"}>{signed(z.avg ?? 0)}</b> · 오른 건 {z.up}번</span> : <span className="muted">없음</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <p className="muted my-note">{mine.total < 20 ? "아직 매수가 적어서 버릇이라고 보긴 일러요. 쌓일수록 정확해져요." : "어느 자리에서 샀을 때 결과가 좋았는지 내 버릇을 보는 거예요. 앞으로를 맞히는 숫자는 아니에요."}</p>
           {mine.mine.length > 0 && (
             <div className="sr-list">
