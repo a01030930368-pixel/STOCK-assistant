@@ -11,6 +11,7 @@ export type Strength = "강" | "중" | "약";
 export type Touch = { i: number; day: string; price: number; held: boolean | null };
 export type SrLevel = {
   price: number; low: number; high: number;
+  zoneLo: number; zoneHi: number; // 띠(범위): 꼭짓점들이 모인 폭에 흔들림 폭의 절반을 더한 값대
   side: "support" | "resistance" | "at"; // 지금 값보다 아래 / 위 / 지금 닿아 있음
   strength: Strength; score: number; touches: Touch[]; held: number; broken: number;
   flipped: boolean; // 고점과 저점이 같이 모인 줄(역할이 바뀐 줄)
@@ -110,7 +111,8 @@ export function findLevels(all: Candle[], current?: number | null, lookback = LO
     const strength: Strength = score >= 5 ? "강" : score >= 3 ? "중" : "약";
     const low = Math.min(...g.map((p) => p.price)), high = Math.max(...g.map((p) => p.price));
     const side = cur >= Math.min(low, price * (1 - tol / 2)) && cur <= Math.max(high, price * (1 + tol / 2)) ? "at" : price < cur ? "support" : "resistance";
-    out.push({ price, low, high, side, strength, score, touches, held, broken, flipped, pct: (price / cur - 1) * 100 });
+    const zoneLo = Math.min(low, price * (1 - tol / 2)), zoneHi = Math.max(high, price * (1 + tol / 2));
+    out.push({ price, low, high, zoneLo, zoneHi, side, strength, score, touches, held, broken, flipped, pct: (price / cur - 1) * 100 });
   }
   return out.sort((a, b) => b.price - a.price);
 }
@@ -229,10 +231,11 @@ export function plainSentence(a: Analysis, fmt: (v: number) => string): string {
   const rec = (l: SrLevel) => `과거 ${l.touches.length}번 닿았던 값`;
   const parts = [`지금 ${flow}이에요.`];
   const r = a.resistance && a.resistance !== a.support ? a.resistance : null;
-  if (a.support?.side === "at") parts.push(`지금 ${fmt(a.support.price)} 줄에 닿아 있어요(${rec(a.support)}).`);
+  const band = (l: SrLevel) => `${fmt(l.zoneLo)}~${fmt(l.zoneHi)}`;
+  if (a.support?.side === "at") parts.push(`지금 ${band(a.support)} 띠 안에 있어요(${rec(a.support)}).`);
   else {
-    parts.push(r ? `위로는 ${fmt(r.price)}(${signed(r.pct)}), ${rec(r)}이 가장 가까워요.` : "위로는 1년 안에 여러 번 닿은 값이 없어요.");
-    parts.push(a.support ? `아래로는 ${fmt(a.support.price)}(${signed(a.support.pct)}), ${rec(a.support)}이 가장 가까워요.` : "아래로는 1년 안에 여러 번 닿은 값이 없어요.");
+    parts.push(r ? `위로는 ${band(r)}(${signed(r.pct)}), ${rec(r)}이 가장 가까워요.` : "위로는 1년 안에 여러 번 닿은 값이 없어요.");
+    parts.push(a.support ? `아래로는 ${band(a.support)}(${signed(a.support.pct)}), ${rec(a.support)}이 가장 가까워요.` : "아래로는 1년 안에 여러 번 닿은 값이 없어요.");
   }
   return parts.join(" ");
 }
