@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { query } from "@/lib/db";
 import { signClass, today } from "@/lib/format";
-import { encodeGame } from "@/lib/practice";
+import type { Candle } from "@/lib/candles";
+import { encodeGame, JUDGE } from "@/lib/practice";
+import { buyHabits, gradeBuys, MIN_GROUP, type GradedBuy, type Group } from "@/lib/practiceGrade";
 import { filterSessions, habits, HABIT_FROM, insights, summarize, won, type Filter, type Session, type Side } from "@/lib/practiceLog";
 import WatchTabs from "../../WatchTabs";
 import PracticeTabs from "../PracticeTabs";
@@ -9,6 +11,31 @@ import PracticeTabs from "../PracticeTabs";
 export const dynamic = "force-dynamic";
 
 const PAGE = 30;
+const MAX_BUYS = 400; // 최근 산 것 이만큼까지만 채점해요(화면이 느려지지 않게)
+
+// 판들의 '산 날'마다 그날 차트 상태를 계산해요. 종목별 일봉은 한 번씩만 읽어요.
+async function gradeAll(list: Session[]): Promise<GradedBuy[]> {
+  const buys: { ticker: string; day: string; price: number }[] = [];
+  for (const s of list) for (const t of s.trades) if (t.side === "buy" && buys.length < MAX_BUYS) buys.push({ ticker: s.ticker, day: t.day, price: Number(t.price) });
+  const tickers = [...new Set(buys.map((b) => b.ticker))];
+  if (!tickers.length) return [];
+  const rows = await query<{ ticker: string; day: string; open: string | null; high: string | null; low: string | null; close: string; volume: string | null }>(
+    `SELECT ticker, to_char(day, 'YYYY-MM-DD') AS day, open, high, low, close, volume FROM price_history WHERE ticker = ANY($1) ORDER BY ticker, day`, [tickers],
+  ).catch(() => []);
+  const bars = new Map<string, Candle[]>();
+  for (const r of rows) {
+    const c = Number(r.close);
+    const list = bars.get(r.ticker) ?? [];
+    list.push({ day: r.day, open: Number(r.open ?? c), high: Number(r.high ?? c), low: Number(r.low ?? c), close: c, volume: r.volume === null ? null : Number(r.volume) });
+    bars.set(r.ticker, list);
+  }
+  const out: GradedBuy[] = [];
+  for (const t of tickers) {
+    const mine = buys.filter((b) => b.ticker === t);
+    out.push(...gradeBuys(bars.get(t) ?? [], mine));
+  }
+  return out;
+}
 type Row = { id: number; ticker: string; name: string; start_day: string; end_day: string; blind: boolean; trades: Session["trades"] | null;
   return_pct: string; hold_pct: string; calls: number; hits: number; played: string };
 
@@ -33,6 +60,9 @@ export default async function PracticeLogPage({ searchParams }: { searchParams: 
   const sum = summarize(list, today());
   const splits = habits(list);
   const notes = insights(list);
+  const graded = await gradeAll(list);
+  const buyHab = buyHabits(graded);
+  const gradedN = graded.filter((g) => g.state && g.after !== null).length;
   const shown = Math.max(PAGE, Math.min(Number(sp.n) || PAGE, list.length));
   const href = (q: Partial<Filter> & { n?: number }) => {
     const p = new URLSearchParams();
@@ -92,6 +122,20 @@ export default async function PracticeLogPage({ searchParams }: { searchParams: 
             </div>
           </section>
 
+          <section className="panel practice-spots">
+            <h2>어디서 샀을 때 맞혔나 <span className="muted practice-small">산 뒤 {JUDGE}봉 뒤 올랐으면 맞힘 · 산 것 {gradedN}번</span></h2>
+            {gradedN === 0 ? <p className="muted">채점할 수 있는 매수가 아직 없어요. 산다를 누르고 {JUDGE}봉 넘게 넘긴 판이 쌓이면 보여요.</p> : (
+              <div className="spot-grid">
+                {buyHab.map((h) => (
+                  <div key={h.title} className="habit">
+                    <div className="habit-head"><span>{h.title}</span>{h.note && <span className="gold">{h.note}</span>}</div>
+                    {h.groups.map((g) => <SpotBar key={g.label} g={g} />)}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="panel practice-log">
             <h2>모든 판 <span className="muted practice-small">최신순 · {list.length}판</span></h2>
             {list.length === 0 && <p className="muted">여기에 해당하는 판이 없어요.</p>}
@@ -123,6 +167,18 @@ function HabitBar({ side, lead }: { side: Side; lead?: boolean }) {
       <span className="habit-label">{side.label} <span className="muted">{side.n}판</span></span>
       <span className="habit-track"><i style={{ width: `${side.winPct}%` }} /></span>
       <span className="habit-pct">{side.winPct}%</span>
+    </div>
+  );
+}
+
+function SpotBar({ g }: { g: Group }) {
+  const enough = g.n >= MIN_GROUP && g.hitPct !== null;
+  return (
+    <div className="habit-bar lead">
+      <span className="habit-label">{g.label} <span className="muted">{g.n}번</span></span>
+      <span className="habit-track"><i style={{ width: `${enough ? g.hitPct : 0}%` }} /></span>
+      <span className="habit-pct">{enough ? `${g.hitPct}%` : <span className="muted">-</span>}</span>
+      {enough && g.avg !== null && <span className={`spot-avg ${signClass(g.avg)}`}>평균 {sg(g.avg)}</span>}
     </div>
   );
 }

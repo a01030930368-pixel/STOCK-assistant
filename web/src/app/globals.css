@@ -956,6 +956,11 @@ a.chip-btn { display: inline-flex; align-items: center; margin-left: 6px; text-d
 .practice-score { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .practice-name { font-size: 1.1rem; margin: 0; }
 .practice-trades { margin: 0; padding-left: 18px; display: grid; gap: 2px; font-size: 0.88rem; }
+.practice-grade { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 4px 0 8px; align-items: center; }
+.practice-grade .pg { border: 1px solid var(--line); border-radius: 8px; padding: 1px 7px; font-size: 0.8rem; }
+.practice-grade .pg.good { color: #5fbf9a; }
+.practice-grade .pg.warn { color: #e0b25b; }
+.practice-grade .pg-after { font-size: 0.8rem; }
 .practice-row { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .practice-head { margin-bottom: 10px; }
 .practice-progress { width: 160px; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; align-self: center; }
@@ -1247,6 +1252,11 @@ p .study-lab, span.study-lab { display: inline; margin-right: 6px; }
 .habit-track i { display: block; height: 100%; background: #55524b; border-radius: 4px; }
 .habit-bar.lead .habit-track i { background: var(--accent); }
 .habit-pct { text-align: right; }
+.practice-spots { margin: 0 0 14px; }
+.practice-spots h2 { margin-top: 0; font-size: 1rem; }
+.spot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 18px; }
+.practice-spots .habit-bar { grid-template-columns: 110px minmax(0, 1fr) 40px 76px; }
+.spot-avg { font-size: 0.78rem; text-align: right; }
 .habit-bar:not(.lead) .habit-pct { color: var(--muted); }
 .practice-insights { display: grid; gap: 10px; }
 .insight { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 0.9rem; line-height: 1.6; }
