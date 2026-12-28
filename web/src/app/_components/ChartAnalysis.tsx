@@ -9,7 +9,7 @@ import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/sr
 import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
 import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
 import { ZONE_LABEL, type Entry, type Zone } from "@/lib/myEntries";
-import { bandNow, bandOpacity, reactions, reactionSummary } from "@/lib/srReactions";
+import { bandNow, bandOpacity, reactions, type Reaction } from "@/lib/srReactions";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
 const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOLD = "#c9a96b";
@@ -19,15 +19,41 @@ type Check = { stats: CheckStats; tournament?: Tournament; fast?: Tournament; co
 type Mine = { mine: Entry[]; all: Zone[]; total: number };
 const signed = (v: number) => (Math.abs(v) < 0.05 ? "0.0%" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 
-function Rung({ l, fmt, maxPct, rec }: { l: SrLevel; fmt: (v: number) => string; maxPct: number; rec: ReactNode }) {
+const OUTCOME = { back: "튕김", beyond: "뚫림", inside: "머묾" } as const;
+
+function Rung({ l, fmt, rec, log }: { l: SrLevel; fmt: (v: number) => string; rec: ReactNode; log: Reaction[] }) {
+  const [open, setOpen] = useState(false);
   const res = l.side === "resistance";
+  const done = log.filter((r) => r.after3 !== null);
+  const count = (k: "back" | "beyond" | "inside") => done.filter((r) => r.after3 === k).length;
   return (
-    <div className={`sr-rung ${l.side}`}>
-      <span className="sr-rung-kind">{res ? "▲ 저항" : l.side === "support" ? "▼ 지지" : "● 지금 근처"}</span>
-      <b className="sr-price">{fmt(l.zoneLo)} ~ {fmt(l.zoneHi)}</b>
-      <span className={l.pct > 0 ? "up" : "down"}>{signed(l.pct)}</span>
-      <span className="sr-bar"><i style={{ width: `${Math.min(100, (Math.abs(l.pct) / maxPct) * 100)}%` }} className={res ? "res" : "sup"} /></span>
-      <span className="sr-rung-rec">{rec}</span>
+    <div className={`sr-rung lvl ${l.side}`}>
+      <div className="sr-rung-top">
+        <span className="sr-rung-kind">{res ? "▲ 저항" : l.side === "support" ? "▼ 지지" : "● 지금 띠"}</span>
+        <b className="sr-price">{fmt(l.zoneLo)} ~ {fmt(l.zoneHi)}</b>
+        <span className={l.pct > 0 ? "up" : "down"}>{signed(l.pct)}</span>
+        <span className="sr-rung-rec">{rec}</span>
+      </div>
+      {done.length > 0 ? (
+        <div className="sr-rung-react">
+          <span>여기 왔을 때 <b className="ok">튕김 {count("back")}</b> · <b className="bad">뚫림 {count("beyond")}</b> · 머묾 {count("inside")}</span>
+          <span className="sr-dots" title="최근 5번, 왼쪽이 최근">
+            {done.slice(0, 5).map((r) => <i key={r.day} className={r.after3 ?? ""} />)}
+          </span>
+          <button type="button" className="link sr-more" onClick={() => setOpen(!open)}>{open ? "▴ 접기" : "▾ 날짜별 보기"}</button>
+        </div>
+      ) : <div className="sr-rung-react muted">최근 1년 동안 이 띠에 새로 들어온 날이 없어요</div>}
+      {open && (
+        <div className="sr-rung-log">
+          {log.slice(0, 10).map((r) => (
+            <div key={r.day}>
+              <span className="muted">{r.day.slice(2).replaceAll("-", ".")}</span>{" "}
+              {r.from === "above" ? "위에서 내려와 닿음" : "아래에서 올라와 닿음"} → {r.afterText ?? "3일 아직 안 지남"}
+              {r.after3 && <b className={r.after3 === "back" ? "ok" : r.after3 === "beyond" ? "bad" : ""}> ({OUTCOME[r.after3]})</b>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -104,7 +130,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
       for (const l of a.levels) {
         const color = l.side === "resistance" ? RES : SUP;
         const kind = l.side === "resistance" ? "저항" : l.side === "support" ? "지지" : "닿음";
-        price.createPriceLine({ price: l.price, color, lineWidth: 1, lineStyle: lc.LineStyle.Dashed,
+        price.createPriceLine({ price: (l.zoneLo + l.zoneHi) / 2, color, lineWidth: 1, lineStyle: lc.LineStyle.Dashed,
           axisLabelVisible: true, title: `${kind} · ${l.touches.length}번` });
         for (const t of l.touches) {
           const low = Math.abs(bars[t.i]?.low - t.price) < Math.abs(bars[t.i]?.high - t.price);
@@ -150,7 +176,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
               if (top === null || bot === null) { w.style.display = "none"; return; }
               w.style.display = "";
               w.style.top = `${top}px`;
-              w.style.height = `${Math.max(2, bot - top)}px`;
+              w.style.height = `${Math.max(4, bot - top)}px`;
               w.style.width = `${width}px`;
             });
           }
@@ -184,7 +210,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const halfText = (h: Half) => (h.rate === null ? "-" : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
 
   const rec = (l: SrLevel) => (
-    <span className="muted sr-touch">최근 1년 {l.touches.length}번 닿음 · 마지막 {l.touches[l.touches.length - 1].day.slice(2).replaceAll("-", ".")}</span>
+    <span className="muted sr-touch">최근 1년 {l.touches.length}번 꺾인 자리 · 마지막 {l.touches[l.touches.length - 1].day.slice(2).replaceAll("-", ".")}</span>
   );
   const r20 = ranges.find((r) => r.h === 20) ?? null;
   const cov = check && check !== "loading" ? check.coverage : undefined;
@@ -195,13 +221,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const up = a.resistance && a.resistance !== a.support ? a.resistance : null;
   const pctRange = (l: SrLevel) => `${signed((l.zoneLo / a.current - 1) * 100)} ~ ${signed((l.zoneHi / a.current - 1) * 100)}`;
   const now = bandNow(a.levels, candles[candles.length - 1], a.current);
-  const watched = [...new Set([now, up, a.support].filter((l): l is SrLevel => l !== null))];
-  const logs = watched.map((l) => {
-    const all = reactions(bars, l.zoneLo, l.zoneHi);
-    return { l, list: all.slice(0, 5), sum: reactionSummary(all) };
-  });
   const ladder = [...a.levels].sort((x, y) => y.price - x.price);
-  const maxPct = Math.max(1, ...ladder.map((l) => Math.abs(l.pct)));
 
   return (
     <div className="sr">
@@ -233,7 +253,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         <div ref={overlay} className="sr-bands" aria-hidden />
       </div>
       <p className="sr-legend muted">
-        <span style={{ color: SUP }}>▬ 지지</span> <span style={{ color: RES }}>▬ 저항</span> 띠: 최근 1년 동안 값이 여러 번 닿았던 범위(자주 닿을수록 진해요, 점은 닿은 날) ·
+        <span style={{ color: SUP }}>▬ 지지</span> <span style={{ color: RES }}>▬ 저항</span> 띠: 최근 1년 동안 값이 여러 번 꺾였던 범위(자주 꺾일수록 진해요, 점은 꺾인 날, 라벨의 숫자는 꺾인 횟수) ·
         <span style={{ color: GOLD }}> ┅ 20일 보통 범위</span>: 지난 2년 동안 20일 움직임의 80%가 들어온 폭.
         검증해 보니 이 줄들이 아무 값보다 잘 버티지는 않았어요. 자주 오간 자리를 보여 주는 지도로만 보세요.
       </p>
@@ -277,38 +297,11 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
       {ladder.length === 0 ? <p className="muted">두 번 넘게 닿은 값대가 없어요. 줄이 뚜렷하지 않은 차트예요.</p> : (
         <div className="sr-ladder">
           {r20 && <div className="sr-rung band"><span className="sr-rung-kind">┅ 20일 범위 위끝</span><b className="sr-price">{fmt(a.current * (1 + r20.hi / 100))}</b><span className="up">{signed(r20.hi)}</span></div>}
-          {ladder.filter((l) => l.price > a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} maxPct={maxPct} rec={rec(l)} />)}
+          {ladder.filter((l) => l.price > a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} rec={rec(l)} log={reactions(bars, l.zoneLo, l.zoneHi)} />)}
           <div className="sr-rung now"><span className="sr-rung-kind">● 지금</span><b className="sr-price">{fmt(a.current)}</b><span className="muted">{a.trend.arrow} {a.trend.label}</span></div>
-          {ladder.filter((l) => l.price <= a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} maxPct={maxPct} rec={rec(l)} />)}
+          {ladder.filter((l) => l.price <= a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} rec={rec(l)} log={reactions(bars, l.zoneLo, l.zoneHi)} />)}
           {r20 && <div className="sr-rung band"><span className="sr-rung-kind">┅ 20일 범위 아래끝</span><b className="sr-price">{fmt(a.current * (1 + r20.lo / 100))}</b><span className="down">{signed(r20.lo)}</span></div>}
         </div>
-      )}
-
-      {logs.length > 0 && (
-        <>
-          <h3 className="sr-h">띠 반응 기록 <span className="muted">값이 띠에 들어온 날마다 어떻게 마감했는지</span></h3>
-          <div className="sr-react">
-            {logs.map(({ l, list, sum }) => (
-              <div key={l.price} className={`sr-react-box ${l.side}`}>
-                <b>{l.side === "resistance" ? "▲ 저항" : l.side === "support" ? "▼ 지지" : "● 지금 띠"} {fmt(l.zoneLo)} ~ {fmt(l.zoneHi)}</b>
-                {sum.n === 0 ? <span className="muted">최근 1년 동안 띠에 새로 들어온 날이 없어요.</span> : (
-                  <>
-                    <span className="muted">최근 1년 {sum.n}번 들어왔고, 그날 원래 쪽으로 마감 {sum.back}번{sum.n3 ? ` · 3일 뒤 원래 쪽 ${sum.back3}/${sum.n3}번` : ""}</span>
-                    {list.map((r) => (
-                      <div key={r.day} className="sr-react-row">
-                        <span className="sr-kind">{r.day.slice(2).replaceAll("-", ".")}</span>
-                        <span>{r.from === "above" ? "위에서 내려옴" : "아래에서 올라옴"}</span>
-                        <span className={r.close === "beyond" ? "warn" : ""}>{r.text}</span>
-                        <span className="muted">{r.afterText ?? "3일 아직 안 지남"}</span>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-          <p className="muted my-note">지난 기록이에요. 다음에도 같게 반응한다는 뜻은 아니에요(과거 검증에서 띠는 아무 값보다 잘 버티지 않았어요).</p>
-        </>
       )}
 
       {sigs.some((s) => s.v.pass) && (

@@ -11,7 +11,7 @@ export type Strength = "강" | "중" | "약";
 export type Touch = { i: number; day: string; price: number; held: boolean | null };
 export type SrLevel = {
   price: number; low: number; high: number;
-  zoneLo: number; zoneHi: number; // 띠(범위): 꼭짓점들이 모인 폭에 흔들림 폭의 절반을 더한 값대
+  zoneLo: number; zoneHi: number; // 띠(범위): 닿은 값들의 중앙값 ± 하루 흔들림의 1/4(0.3~0.8%)
   side: "support" | "resistance" | "at"; // 지금 값보다 아래 / 위 / 지금 닿아 있음
   strength: Strength; score: number; touches: Touch[]; held: number; broken: number;
   flipped: boolean; // 고점과 저점이 같이 모인 줄(역할이 바뀐 줄)
@@ -110,9 +110,13 @@ export function findLevels(all: Candle[], current?: number | null, lookback = LO
       + (held >= 2 && broken === 0 ? 1 : 0) - (broken > held ? 1 : 0);
     const strength: Strength = score >= 5 ? "강" : score >= 3 ? "중" : "약";
     const low = Math.min(...g.map((p) => p.price)), high = Math.max(...g.map((p) => p.price));
-    const side = cur >= Math.min(low, price * (1 - tol / 2)) && cur <= Math.max(high, price * (1 + tol / 2)) ? "at" : price < cur ? "support" : "resistance";
-    const zoneLo = Math.min(low, price * (1 - tol / 2)), zoneHi = Math.max(high, price * (1 + tol / 2));
-    out.push({ price, low, high, zoneLo, zoneHi, side, strength, score, touches, held, broken, flipped, pct: (price / cur - 1) * 100 });
+    // 띠: 닿은 값들의 가운데(중앙값)에서 하루 흔들림의 1/4만큼(0.3~0.8%) 위아래. 30달러 종목이면 약 0.5달러 폭이에요.
+    const ps = g.map((p) => p.price).sort((x, y) => x - y);
+    const mid = ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2;
+    const half = Math.min(0.008, Math.max(0.003, tol / 4));
+    const zoneLo = mid * (1 - half), zoneHi = mid * (1 + half);
+    const side = cur >= zoneLo && cur <= zoneHi ? "at" : mid < cur ? "support" : "resistance";
+    out.push({ price, low, high, zoneLo, zoneHi, side, strength, score, touches, held, broken, flipped, pct: (mid / cur - 1) * 100 });
   }
   return out.sort((a, b) => b.price - a.price);
 }

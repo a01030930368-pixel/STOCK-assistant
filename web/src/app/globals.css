@@ -1896,9 +1896,15 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .sr-band { position: absolute; inset: 0; border-radius: 2px; }
 .sr-band-label { position: absolute; left: 6px; bottom: 100%; margin-bottom: 1px; font-size: 0.68rem; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .sr-now { margin: 4px 0 0; color: var(--accent); font-weight: 600; }
-.sr-react { display: grid; gap: 8px; }
-.sr-react-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; background: var(--surface); }
-.sr-react-box.resistance { border-left: 3px solid #e8806f; } .sr-react-box.support { border-left: 3px solid #5fbf9a; } .sr-react-box.at { border-left: 3px solid var(--accent); }
-.sr-react-row { display: grid; grid-template-columns: 64px 96px 1fr auto; gap: 4px 10px; align-items: center; }
-.sr-react-row .warn { color: var(--warn, #e0b25b); }
-@media (max-width: 720px) { .sr-react-row { grid-template-columns: 58px 1fr; } }
+.sr-rung.lvl { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.sr-rung-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.sr-rung-top .sr-rung-kind { min-width: 64px; }
+.sr-rung-top .sr-price { font-size: 0.98rem; }
+.sr-rung-top .sr-rung-rec { font-size: 0.75rem; }
+.sr-rung-react { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 0.8rem; color: var(--muted); }
+.sr-rung-react .ok, .sr-rung-log .ok { color: #5fbf9a; } .sr-rung-react .bad, .sr-rung-log .bad { color: #e8806f; }
+.sr-dots { display: inline-flex; gap: 3px; }
+.sr-dots i { width: 9px; height: 9px; border-radius: 50%; background: #6b675e; }
+.sr-dots i.back { background: #5fbf9a; } .sr-dots i.beyond { background: #e8806f; }
+.sr-more { margin-left: auto; font-size: 0.78rem; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+.sr-rung-log { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); }
