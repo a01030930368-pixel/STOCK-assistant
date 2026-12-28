@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candle } from "./candles";
-import { buyState, stopText, zoneText } from "./buyState";
+import { bandText, buyState, stopText, zoneText } from "./buyState";
 
 // 100 근처에서 오르내리다 98에서 여러 번 꺾인 차트
 function chart(): Candle[] {
@@ -29,5 +29,13 @@ describe("buyState", () => {
     expect(buyState(cs.slice(0, 30), cs[29].day, 100, 95)).toBeNull();
     expect(buyState(cs, day, 104, null)?.stop).toBeNull();
     expect(buyState(cs, day, 104, 120)?.stop).toBeNull();
+  });
+});
+
+describe("bandText", () => {
+  const money = (v: number) => `$${v.toFixed(2)}`;
+  it("says no near band when the nearest is over 10% away", () => {
+    expect(bandText({ kind: "near", side: "support", lo: 29.85, hi: 30.31, pct: -19.9 }, money)).toBe("±10% 안에 띠 없음 (가장 가까운 지지 띠까지 -19.9%)");
+    expect(bandText({ kind: "near", side: "resistance", lo: 40, hi: 41, pct: 7.2 }, money)).toBe("저항 띠까지 +7.2% ($40.00~$41.00)");
   });
 });
