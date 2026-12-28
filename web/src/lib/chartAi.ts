@@ -7,7 +7,7 @@ import { analyze, backtest, emptyStats, factsOf, gradeMark, LOOKBACK, type Check
 import { compete, emptyTournament, type Tournament } from "@/lib/srTournament";
 import { calibrate, emptyCoverage, moveRange, type Coverage } from "@/lib/moveRange";
 import { emptySignals, testSignals, type Signals } from "@/lib/srSignals";
-import { entryOf, zones, type Entry, type Zone } from "@/lib/myEntries";
+import { bandSplit, entryOf, zones, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
 import { CHART_SYSTEM, gridPrompt, parseGrid, parseLines, stockPrompt, type GridAi } from "@/lib/chartAiText";
 
 export const TICKER = /^[A-Z0-9.\-]{1,12}$/;
@@ -159,7 +159,7 @@ export async function myEntries(): Promise<(Entry & { ticker: string })[]> {
   mineCache = { at: Date.now(), entries };
   return entries;
 }
-export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zone[]; total: number }> {
+export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zone[]; total: number; band: BandSplit }> {
   const e = await myEntries();
-  return { mine: e.filter((x) => x.ticker === ticker).reverse(), all: zones(e), total: e.filter((x) => x.zone !== null).length };
+  return { mine: e.filter((x) => x.ticker === ticker).reverse(), all: zones(e), total: e.filter((x) => x.zone !== null).length, band: bandSplit(e) };
 }
