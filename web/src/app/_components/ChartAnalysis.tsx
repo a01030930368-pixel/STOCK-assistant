@@ -9,6 +9,7 @@ import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/sr
 import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
 import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
 import { ZONE_LABEL, type Entry, type Zone } from "@/lib/myEntries";
+import { bandNow, bandOpacity, reactions, reactionSummary } from "@/lib/srReactions";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
 const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOLD = "#c9a96b";
@@ -23,7 +24,7 @@ function Rung({ l, fmt, maxPct, rec }: { l: SrLevel; fmt: (v: number) => string;
   return (
     <div className={`sr-rung ${l.side}`}>
       <span className="sr-rung-kind">{res ? "▲ 저항" : l.side === "support" ? "▼ 지지" : "● 지금 근처"}</span>
-      <b className="sr-price">{fmt(l.price)}</b>
+      <b className="sr-price">{fmt(l.zoneLo)} ~ {fmt(l.zoneHi)}</b>
       <span className={l.pct > 0 ? "up" : "down"}>{signed(l.pct)}</span>
       <span className="sr-bar"><i style={{ width: `${Math.min(100, (Math.abs(l.pct) / maxPct) * 100)}%` }} className={res ? "res" : "sup"} /></span>
       <span className="sr-rung-rec">{rec}</span>
@@ -54,6 +55,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const [check, setCheck] = useState<Check | null | "loading">("loading");
   const [mine, setMine] = useState<Mine | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
 
   // 오늘 이미 받아 둔 해설이 있으면 바로 보여 줘요(AI는 부르지 않아요).
   useEffect(() => {
@@ -77,9 +79,9 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const bars = useMemo(() => candles.slice(-LOOKBACK), [candles]);
   useEffect(() => {
     if (!box.current || !a || bars.length < 2) return;
-    let disposed = false;
+    let disposed = false, raf = 0;
     let chart: IChartApi | null = null;
-    const el = box.current;
+    const el = box.current, ov = overlay.current;
     (async () => {
       const lc = await import("lightweight-charts");
       if (disposed) return;
@@ -103,7 +105,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         const color = l.side === "resistance" ? RES : SUP;
         const kind = l.side === "resistance" ? "저항" : l.side === "support" ? "지지" : "닿음";
         price.createPriceLine({ price: l.price, color, lineWidth: 1, lineStyle: lc.LineStyle.Dashed,
-          axisLabelVisible: true, title: `${kind} · ${l.touches.length}번 닿음` });
+          axisLabelVisible: true, title: `${kind} · ${l.touches.length}번` });
         for (const t of l.touches) {
           const low = Math.abs(bars[t.i]?.low - t.price) < Math.abs(bars[t.i]?.high - t.price);
           markers.push({ time: t.day as Time, position: low ? "belowBar" : "aboveBar", shape: "circle", size: 0.6, color });
@@ -116,8 +118,48 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         price.createPriceLine({ price: a.current * (1 + v / 100), color: GOLD, lineWidth: 1, lineStyle: lc.LineStyle.Dotted, axisLabelVisible: true, title: `20일 범위 ${signed(v)}` });
       }
       chart.timeScale().fitContent();
+      // 띠(범위)는 차트 위에 얹은 칸으로 그려요. 확대·이동할 때마다 값→높이를 다시 맞춰요.
+      if (ov) {
+        ov.replaceChildren(...a.levels.map((l) => {
+          const d = document.createElement("div");
+          const color = l.side === "resistance" ? RES : SUP;
+          d.className = "sr-band";
+          d.style.background = color;
+          d.style.opacity = String(bandOpacity(l.touches.length));
+          const t = document.createElement("span");
+          t.className = "sr-band-label";
+          t.style.color = color;
+          t.textContent = `${fmt(l.zoneLo)}~${fmt(l.zoneHi)} · ${l.touches.length}번`;
+          const w = document.createElement("div");
+          w.className = "sr-band-wrap";
+          // 범위 글자는 가장 가까운 지지·저항에만 달아요(띠가 붙어 있으면 글자가 겹쳐서요).
+          w.append(...(l === a.support || l === a.resistance ? [d, t] : [d]));
+          return w;
+        }));
+        let last = "";
+        const draw = () => {
+          if (disposed || !chart) return;
+          const width = el.clientWidth - chart.priceScale("right").width();
+          const ys = a.levels.map((l) => [price.priceToCoordinate(l.zoneHi), price.priceToCoordinate(l.zoneLo)]);
+          const key = width + ys.flat().join(",");
+          if (key !== last) {
+            last = key;
+            ys.forEach(([top, bot], k) => {
+              const w = ov.children[k] as HTMLDivElement | undefined;
+              if (!w) return;
+              if (top === null || bot === null) { w.style.display = "none"; return; }
+              w.style.display = "";
+              w.style.top = `${top}px`;
+              w.style.height = `${Math.max(2, bot - top)}px`;
+              w.style.width = `${width}px`;
+            });
+          }
+          raf = requestAnimationFrame(draw);
+        };
+        raf = requestAnimationFrame(draw);
+      }
     })();
-    return () => { disposed = true; chart?.remove(); };
+    return () => { disposed = true; cancelAnimationFrame(raf); chart?.remove(); ov?.replaceChildren(); };
   }, [a, bars, fmt, ranges]);
 
   if (!a) return <p className="muted chart-empty">일봉이 30개보다 적어서 아직 분석할 게 없어요.</p>;
@@ -151,6 +193,13 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
     return c && c.total >= 300 ? `검증: ${check && check !== "loading" ? check.stocks : 0}종목 과거에서 실제로 ${((c.inside / c.total) * 100).toFixed(0)}%가 이 범위 안에 들어왔어요(목표 80%).` : null;
   };
   const up = a.resistance && a.resistance !== a.support ? a.resistance : null;
+  const pctRange = (l: SrLevel) => `${signed((l.zoneLo / a.current - 1) * 100)} ~ ${signed((l.zoneHi / a.current - 1) * 100)}`;
+  const now = bandNow(a.levels, candles[candles.length - 1], a.current);
+  const watched = [...new Set([now, up, a.support].filter((l): l is SrLevel => l !== null))];
+  const logs = watched.map((l) => {
+    const all = reactions(bars, l.zoneLo, l.zoneHi);
+    return { l, list: all.slice(0, 5), sum: reactionSummary(all) };
+  });
   const ladder = [...a.levels].sort((x, y) => y.price - x.price);
   const maxPct = Math.max(1, ...ladder.map((l) => Math.abs(l.pct)));
 
@@ -158,6 +207,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
     <div className="sr">
       <div className="sr-headline panel">
         <p>{plainSentence(a, fmt)}</p>
+        {now && <p className="sr-now">지금 {now.side === "resistance" ? "저항 " : now.side === "support" ? "지지 " : ""}띠({fmt(now.zoneLo)} ~ {fmt(now.zoneHi)}) 안이에요. 이 범위에서 오늘 어떻게 반응하는지 지켜볼 자리예요.</p>}
         <span className="muted">AI가 아니라 앱이 최근 1년 일봉으로 계산한 거예요.</span>
       </div>
       {tour && passed.length > 0 && (
@@ -178,9 +228,12 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
           ) : null}
         </div>
       )}
-      <div ref={box} className="sr-canvas" />
+      <div className="sr-canvas-wrap">
+        <div ref={box} className="sr-canvas" />
+        <div ref={overlay} className="sr-bands" aria-hidden />
+      </div>
       <p className="sr-legend muted">
-        <span style={{ color: SUP }}>━ 지지</span> <span style={{ color: RES }}>━ 저항</span>: 최근 1년 동안 값이 여러 번 닿았던 자리(점은 닿은 날) ·
+        <span style={{ color: SUP }}>▬ 지지</span> <span style={{ color: RES }}>▬ 저항</span> 띠: 최근 1년 동안 값이 여러 번 닿았던 범위(자주 닿을수록 진해요, 점은 닿은 날) ·
         <span style={{ color: GOLD }}> ┅ 20일 보통 범위</span>: 지난 2년 동안 20일 움직임의 80%가 들어온 폭.
         검증해 보니 이 줄들이 아무 값보다 잘 버티지는 않았어요. 자주 오간 자리를 보여 주는 지도로만 보세요.
       </p>
@@ -194,14 +247,16 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         <div className="sr-card sup">
           <span className="muted">아래로 가장 가까운 지지</span>
           {a.support ? (<>
-            <b className="big">{fmt(a.support.price)} <small className="down">{signed(a.support.pct)}</small></b>
+            <b className="big">{fmt(a.support.zoneLo)} ~ {fmt(a.support.zoneHi)}</b>
+            <small className="down">지금보다 {pctRange(a.support)}</small>
             {rec(a.support)}
           </>) : <><b className="big">없음</b><span className="muted">1년 안에 여러 번 닿은 값이 없어요</span></>}
         </div>
         <div className="sr-card res">
           <span className="muted">위로 가장 가까운 저항</span>
           {up ? (<>
-            <b className="big">{fmt(up.price)} <small className="up">{signed(up.pct)}</small></b>
+            <b className="big">{fmt(up.zoneLo)} ~ {fmt(up.zoneHi)}</b>
+            <small className="up">지금보다 {pctRange(up)}</small>
             {rec(up)}
           </>) : <><b className="big">없음</b><span className="muted">1년 안에 여러 번 닿은 값이 없어요</span></>}
         </div>
@@ -227,6 +282,33 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
           {ladder.filter((l) => l.price <= a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} maxPct={maxPct} rec={rec(l)} />)}
           {r20 && <div className="sr-rung band"><span className="sr-rung-kind">┅ 20일 범위 아래끝</span><b className="sr-price">{fmt(a.current * (1 + r20.lo / 100))}</b><span className="down">{signed(r20.lo)}</span></div>}
         </div>
+      )}
+
+      {logs.length > 0 && (
+        <>
+          <h3 className="sr-h">띠 반응 기록 <span className="muted">값이 띠에 들어온 날마다 어떻게 마감했는지</span></h3>
+          <div className="sr-react">
+            {logs.map(({ l, list, sum }) => (
+              <div key={l.price} className={`sr-react-box ${l.side}`}>
+                <b>{l.side === "resistance" ? "▲ 저항" : l.side === "support" ? "▼ 지지" : "● 지금 띠"} {fmt(l.zoneLo)} ~ {fmt(l.zoneHi)}</b>
+                {sum.n === 0 ? <span className="muted">최근 1년 동안 띠에 새로 들어온 날이 없어요.</span> : (
+                  <>
+                    <span className="muted">최근 1년 {sum.n}번 들어왔고, 그날 원래 쪽으로 마감 {sum.back}번{sum.n3 ? ` · 3일 뒤 원래 쪽 ${sum.back3}/${sum.n3}번` : ""}</span>
+                    {list.map((r) => (
+                      <div key={r.day} className="sr-react-row">
+                        <span className="sr-kind">{r.day.slice(2).replaceAll("-", ".")}</span>
+                        <span>{r.from === "above" ? "위에서 내려옴" : "아래에서 올라옴"}</span>
+                        <span className={r.close === "beyond" ? "warn" : ""}>{r.text}</span>
+                        <span className="muted">{r.afterText ?? "3일 아직 안 지남"}</span>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="muted my-note">지난 기록이에요. 다음에도 같게 반응한다는 뜻은 아니에요(과거 검증에서 띠는 아무 값보다 잘 버티지 않았어요).</p>
+        </>
       )}
 
       {sigs.some((s) => s.v.pass) && (
