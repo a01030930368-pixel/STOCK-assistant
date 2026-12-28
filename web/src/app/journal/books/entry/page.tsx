@@ -14,7 +14,7 @@ import MacroCard, { SNAPSHOT_COLUMNS, type Snapshot } from "@/app/macro/MacroCar
 import { fixedPct, usd, won } from "@/lib/format";
 import { rateGap } from "@/lib/macro";
 import type { Candle } from "@/lib/candles";
-import { buyState, stopText, zoneText } from "@/lib/buyState";
+import { bandText, buyState, stopText, zoneText } from "@/lib/buyState";
 
 export const dynamic = "force-dynamic";
 
@@ -165,13 +165,11 @@ function ChartState({ candles, day, price, stop, money }: { candles: Candle[]; d
   const s = buyState(candles, day, price, stop);
   if (!s) return <p className="muted">산 날까지 일봉이 60개보다 적어서 아직 계산할 수 없어요.</p>;
   const band = s.band;
-  const bandText = !band ? "가까운 띠 없음"
-    : `${band.side === "support" ? "지지" : "저항"} 띠${band.kind === "in" ? " 안" : band.pct > 0 ? `까지 +${band.pct.toFixed(1)}%` : `까지 ${band.pct.toFixed(1)}%`} (${money(band.lo)}~${money(band.hi)})`;
   return (
     <div className="buy-state">
       <div className="buy-chip"><span className="muted">흐름</span><b className={s.trend.dir === "up" ? "up" : s.trend.dir === "down" ? "down" : ""}>{s.trend.arrow} {s.trend.label}</b></div>
       <div className="buy-chip"><span className="muted">20일 중 위치</span><b className={s.zone === "low" ? "good" : s.zone === "high" ? "warn" : ""}>{zoneText(s)}</b></div>
-      <div className="buy-chip"><span className="muted">가까운 띠</span><b className={band?.kind === "in" ? "good" : ""}>{bandText}</b></div>
+      <div className="buy-chip"><span className="muted">가까운 띠</span><b className={band?.kind === "in" ? "good" : ""}>{bandText(band, money)}</b></div>
       <div className="buy-chip"><span className="muted">손절 위치</span><b className={s.stop?.closer ? "warn" : ""}>{s.stop ? stopText(s.stop) : "손절 없음"}</b></div>
     </div>
   );
