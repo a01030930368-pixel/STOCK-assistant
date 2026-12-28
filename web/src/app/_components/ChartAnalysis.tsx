@@ -5,7 +5,7 @@ import type { IChartApi, SeriesMarker, Time } from "lightweight-charts";
 import type { Candle } from "@/lib/candles";
 import type { Mark } from "@/lib/drawings";
 import { analyze, gradeMark, LOOKBACK, plainSentence, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
-import { candidates, RULES, verdict, type Half, type Tournament } from "@/lib/srTournament";
+import { candidates, RULES, verdict, type Tournament } from "@/lib/srTournament";
 import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
 import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
 import { ZONE_LABEL, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
@@ -189,8 +189,6 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   }, [a, bars, fmt, ranges]);
 
   if (!a) return <p className="muted chart-empty">일봉이 30개보다 적어서 아직 분석할 게 없어요.</p>;
-  const stats = check && check !== "loading" ? check.stats : undefined;
-  const base = rateOf(stats, "아무 값");
   const tour = check && check !== "loading" ? check.tournament : undefined;
   const results = tour ? RULES.map((r) => ({ r, v: verdict(tour[r.key]) })) : [];
   const fastTour = check && check !== "loading" ? check.fast : undefined;
@@ -207,7 +205,6 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const sigText = (h: SigHalf, mean?: boolean) => (h.rate === null ? "-" : mean
     ? `${signed(h.rate)} vs ${h.base === null ? "-" : signed(h.base)} (${h.n}번)`
     : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
-  const halfText = (h: Half) => (h.rate === null ? "-" : `${h.rate.toFixed(0)}% vs ${h.base?.toFixed(0) ?? "-"}% (${h.n}번)`);
 
   const rec = (l: SrLevel) => (
     <span className="muted sr-touch">최근 1년 {l.touches.length}번 꺾인 자리 · 마지막 {l.touches[l.touches.length - 1].day.slice(2).replaceAll("-", ".")}</span>
@@ -378,80 +375,6 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
               </div>
             ))}
           </div>
-        )}
-      </details>
-      <details className="sr-how">
-        <summary>이 줄은 어떻게 찾았고, 얼마나 믿을 만한가요?</summary>
-        <p>AI가 아니라 정해진 규칙으로 찾아요. 앞뒤 5봉 중 가장 높은(낮은) 꼭짓점을 모아, 값이 이 종목 하루 흔들림의 절반 안에 모인 곳을 한 줄로 묶어요. 두 번 넘게 닿아야 줄이 돼요. 아래 검증에서 이 줄들(그리고 다른 규칙 12개)은 아무 값보다 잘 버티지 않았어요. 그래서 강·중·약 같은 등급은 빼고, 자주 오간 자리를 보여 주는 지도로만 써요.</p>
-        <p>버팀은 줄에 닿은 뒤 20봉 안에 흔들림 폭의 2배만큼 튕겨 나간 것, 뚫림은 그 전에 종가가 줄을 넘어간 거예요.</p>
-        {check === "loading" ? <p className="muted">과거 검증 성적을 계산하는 중이에요(처음 한 번은 조금 걸려요)…</p>
-          : !check ? <p className="muted">아직 과거 검증을 할 만큼 일봉이 쌓인 종목이 없어요.</p> : (
-            <>
-              <p>과거 검증: 일봉이 400개 넘는 {check.stocks}종목에서, 예전 어느 날까지의 차트만 보고 줄을 찾은 뒤 그다음에 실제로 버텼는지 셌어요({check.at} 기준, 일주일마다 다시 계산).</p>
-              <table className="sr-check">
-                <thead><tr><th>줄</th><th>버팀</th><th>시험 횟수</th></tr></thead>
-                <tbody>
-                  {(["강", "중", "약", "아무 값"] as const).map((k) => {
-                    const r = rateOf(check.stats, k);
-                    return <tr key={k}><td>{k === "아무 값" ? "비교: 줄 아닌 아무 값" : `'${k}' 줄`}</td><td>{r ? `${r.rate.toFixed(0)}%` : "-"}</td><td>{r?.n ?? 0}번{r && r.n < 30 ? " (적어서 참고하기 어려워요)" : ""}</td></tr>;
-                  })}
-                </tbody>
-              </table>
-              {base && (() => {
-                const strong = rateOf(check.stats, "강");
-                if (!strong || strong.n < 30) return null;
-                const gap = strong.rate - base.rate;
-                return <p className={gap >= 5 ? "" : "warn-text"}>{gap >= 5
-                  ? `'강' 줄이 아무 값보다 ${gap.toFixed(0)}%p 더 잘 버텼어요. 그래도 열 번 중 몇 번은 뚫리니 줄만 믿지 마세요.`
-                  : `'강' 줄과 아무 값의 차이가 ${gap.toFixed(0)}%p밖에 안 돼요. 지금 규칙으로 찾은 줄은 크게 믿을 만하지 않아요.`}</p>;
-              })()}
-            </>
-          )}
-        {tour && (
-          <>
-            <p><b>규칙 겨루기</b>: 후보 규칙마다 같은 방법으로 세고, 같은 거리의 아무 값과 비교했어요. 우연히 이긴 규칙을 뽑지 않도록 종목을 두 무리로 나눴어요. 두 무리 모두에서 시험이 300번 넘고, 아무 값보다 3%p 넘게 잘 버텼으며, 그 차이가 우연으로 보기 어려운 규칙만 통과예요.</p>
-            <div className="table-wrap">
-              <table className="sr-check">
-                <thead><tr><th>규칙</th><th>무리 1 (버팀 vs 아무 값)</th><th>무리 2</th><th>통과</th></tr></thead>
-                <tbody>
-                  {results.map(({ r, v }) => (
-                    <tr key={r.key}><td title={r.text}>{r.name}</td><td>{halfText(v.a)}</td><td>{halfText(v.b)}</td><td>{v.pass ? "✅" : "–"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-        {fastResults.length > 0 && (
-          <>
-            <p><b>바로 다음 며칠 시험</b>: 위와 같은 줄인데, 열흘 안에 닿은 줄만 보고 닿은 뒤 3일 안에 튕겼는지 셌어요(일봉 마감 기준). 통과 기준은 위와 같아요.</p>
-            <div className="table-wrap">
-              <table className="sr-check">
-                <thead><tr><th>규칙</th><th>무리 1 (3일 안에 튕김 vs 아무 값)</th><th>무리 2</th><th>통과</th></tr></thead>
-                <tbody>
-                  {fastResults.map(({ r, v }) => (
-                    <tr key={r.key}><td title={r.text}>{r.name}</td><td>{halfText(v.a)}</td><td>{halfText(v.b)}</td><td>{v.pass ? "✅" : "–"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-        {sigs.length > 0 && (
-          <>
-            <p><b>선의 다른 쓸모 시험</b>: 튕김 말고 다른 걸 맞히는지 같은 방법(두 무리, 비교 대상과 견주기)으로 시험했어요.</p>
-            <div className="table-wrap">
-              <table className="sr-check">
-                <thead><tr><th>시험</th><th>무리 1 (선 vs 비교)</th><th>무리 2</th><th>통과</th></tr></thead>
-                <tbody>
-                  {sigs.map(({ x, v }) => (
-                    <tr key={x.key}><td title={x.text}>{x.name}</td><td>{sigText(v.a, x.mean)}</td><td>{sigText(v.b, x.mean)}</td><td>{v.pass ? "✅" : "–"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="muted">돌파·이탈은 20일 뒤 평균 수익률(비교: 선 없이 거래량 많이 오르거나 내린 날), 멈칫은 닿은 뒤 5일 동안 평소보다 덜 흔들린 비율, 손절은 20일 안에 걸린 비율(비교: 같은 거리에 둔 손절, 낮을수록 좋아요), 52주 고점 근처는 20일 뒤 평균 수익률(비교: 고점에서 먼 날)이에요.</p>
-          </>
         )}
       </details>
     </div>

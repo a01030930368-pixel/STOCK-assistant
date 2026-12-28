@@ -48,3 +48,10 @@ export function stopText(s: NonNullable<BuyState["stop"]>): string {
   const usual = s.usual === null ? "" : s.closer ? ` · 20일 보통 하락 ${f(s.usual)}보다 가까움` : ` · 20일 보통 하락 ${f(s.usual)}보다 멂`;
   return `${at} ${f(s.pct)}${usual}`;
 }
+
+export function bandText(band: BuyState["band"], money: (v: number) => string): string {
+  if (!band) return "가까운 띠 없음";
+  const side = band.side === "support" ? "지지" : "저항";
+  const at = band.kind === "in" ? " 안" : `까지 ${band.pct > 0 ? "+" : ""}${band.pct.toFixed(1)}%`;
+  return `${side} 띠${at} (${money(band.lo)}~${money(band.hi)})`;
+}

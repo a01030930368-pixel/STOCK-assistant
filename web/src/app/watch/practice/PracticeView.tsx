@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ChartMemo, { type Candle, type Level, type Trade } from "@/app/_components/ChartMemo";
 import { savePractice } from "@/app/actions";
+import { bandText, zoneText } from "@/lib/buyState";
 import { JUDGE, rescale, score, STEPS, type Decision } from "@/lib/practice";
+import { gradeBuys } from "@/lib/practiceGrade";
 
 const SPEEDS = [{ ms: 1000, label: "1×" }, { ms: 500, label: "2×" }, { ms: 200, label: "5×" }];
 const pct = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
@@ -75,6 +77,15 @@ export default function PracticeView({ game, blind, ticker, name, market, candle
     if (done) setSeen(true);
     setStep(0); setDecisions([]); setPlaying(false); setDone(false); setSaved("no");
   }
+
+  // 끝난 판: 산 날마다 그날 차트 상태와 5봉 뒤 결과
+  const graded = useMemo(() => {
+    if (!done) return new Map<number, ReturnType<typeof gradeBuys>[number]>();
+    const buys = result.trades.filter((t) => t.side === "buy");
+    const g = gradeBuys(candles, buys.map((t) => ({ day: candles[t.i].day, price: t.price })));
+    return new Map(buys.map((t, n) => [t.i, g[n]]));
+  }, [done, result.trades, candles]);
+  const money = (v: number) => (market === "US" ? `$${v.toFixed(2)}` : Math.round(v).toLocaleString("ko-KR"));
 
   const open = holding === null ? null : (closes[now] / closes[start + holding] - 1) * 100;
   // 단축키: B 산다 · S 판다 · Space 지켜본다 · P 자동. 글 쓰는 칸에서는 안 먹어요.
@@ -167,9 +178,27 @@ export default function PracticeView({ game, blind, ticker, name, market, candle
             </p>
             {result.trades.length > 0 && (
               <ul className="practice-trades">
-                {result.trades.map((t) => (
-                  <li key={t.i}><span className={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "산 날" : "판 날"}</span> {candles[t.i].day} · {market === "US" ? `$${t.price.toFixed(2)}` : Math.round(t.price).toLocaleString("ko-KR")}</li>
-                ))}
+                {result.trades.map((t) => {
+                  const g = graded.get(t.i);
+                  const s = g?.state;
+                  return (
+                    <li key={t.i}>
+                      <span className={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "산 날" : "판 날"}</span> {candles[t.i].day} · {money(t.price)}
+                      {g && (
+                        <div className="practice-grade">
+                          {s ? (
+                            <>
+                              <span className={`pg ${s.trend.dir === "up" ? "up" : s.trend.dir === "down" ? "down" : ""}`}>{s.trend.arrow} {s.trend.label}</span>
+                              <span className={`pg ${s.zone === "low" ? "good" : s.zone === "high" ? "warn" : ""}`}>20일 {zoneText(s)}</span>
+                              <span className={`pg ${s.band?.kind === "in" ? "good" : ""}`}>{bandText(s.band, money)}</span>
+                            </>
+                          ) : <span className="pg muted">앞쪽 일봉이 적어 상태 계산 못 함</span>}
+                          {g.after !== null && <span className="pg-after muted">{JUDGE}봉 뒤 <b className={tone(g.after)}>{pct(g.after)}</b> {g.hit ? "맞힘" : "틀림"}</span>}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <div className="practice-acts">
