@@ -172,7 +172,7 @@ export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zon
 export type ForecastModel = { table: Table; eval: Eval; v2: { table: Table; eval: Eval; ctx: Ctx }; at: string };
 let fcRunning: Promise<ForecastModel | null> | null = null;
 export async function forecastModel(): Promise<ForecastModel | null> {
-  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast3' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast4' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
   if (r[0]) return r[0].body;
   fcRunning ??= (async () => {
     const tickers = await query<{ ticker: string }>(
@@ -197,7 +197,7 @@ export async function forecastModel(): Promise<ForecastModel | null> {
       v2: { table: tableOf(v2.stocks), eval: evaluate(v2.stocks, cutoff, 4), ctx: v2.ctx },
       at: today(),
     };
-    await save("forecast3", body, "rules");
+    await save("forecast4", body, "rules");
     return body;
   })().finally(() => { fcRunning = null; });
   return fcRunning;
