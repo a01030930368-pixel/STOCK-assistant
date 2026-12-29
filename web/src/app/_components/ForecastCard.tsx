@@ -7,6 +7,17 @@ const cell = (said: number, real: number, n: number) => {
   const a = Math.round((said / n) * 100), b = Math.round((real / n) * 100);
   return <td className={Math.abs(a - b) > 5 ? "warn" : ""}>{a}% → <b>{b}%</b></td>;
 };
+// 점검표를 접었을 때 보이는 한 줄: 네 칸 중 가장 크게 어긋난 정도
+function checkLine(f: ForecastView): string {
+  const gap = (said: number[], real: number[], n: number) => Math.max(...said.map((x, j) => Math.abs(Math.round((x / n) * 100) - Math.round((real[j] / n) * 100))));
+  const b = f.calib.bins;
+  if (!b.n) return "예보 점검: 아직 기록이 없어요";
+  const past = gap(b.said, b.real, b.n);
+  const live = f.live.n > 0 ? gap(f.live.said, f.live.real, f.live.n) : null;
+  const worst = Math.max(past, live ?? 0);
+  return `예보 점검 ${worst <= 5 ? "✓" : "⚠"} 과거 ${b.n.toLocaleString("ko-KR")}번 시험에서 4칸 모두 ${past}%p 안`
+    + (live !== null ? ` · 앱 기록 ${f.live.n}번은 ${live}%p 안` : "");
+}
 const sg = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`;
 
 // A: 20일 뒤 4칸 확률 막대 + B: 손절에 걸릴 확률 한 줄. 숫자는 앱이 계산해요(AI 아님).
@@ -25,6 +36,9 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
       ? `${what[k]}: 통과, 평소보다 ${Math.min(...x.skill).toFixed(1)}~${Math.max(...x.skill).toFixed(1)}% 덜 틀림`
       : `${what[k]}: 평소보다 낫지 않음(${x.skill.map((v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`).join(", ")})`;
   };
+  const gradeText = `과거 채점(${g.n.toLocaleString("ko-KR")}번 시험) · ${line("v2")} · ${line("v1")}.`
+    + (good ? (f.use === "v2" ? " 그래서 2차 재료로 보여 줘요." : " 그래서 차트 상황으로 보여 줘요.") : " 그래서 둘 다 빼고 평소 숫자로 보여 줘요.")
+    + (good && cal.length > 0 ? ` 확률이 맞는지: ${cal.map((b) => `'${Math.round((b.said / b.n) * 100)}%'라고 한 날 실제 ${Math.round((b.real / b.n) * 100)}%`).join(", ")}.` : "");
   return (
     <div className="fc panel">
       <div className="fc-head">
@@ -52,10 +66,11 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
       )}
       <p className="muted fc-why">{good
         ? <>지금 상황: {f.feat.join(" · ")}. 과거 모든 종목에서 이런 날이 {f.n.toLocaleString("ko-KR")}번 있었어요. 세로 금은 상황을 안 보고 흔들림 크기만 본 &apos;평소&apos;예요.</>
-        : <>이 숫자는 &apos;평소&apos; 예보예요. 다른 재료는 빼고, 이 종목의 요즘 흔들림 크기만으로 모든 종목의 과거 20일 움직임을 맞춰 계산했어요.{f.feat.length > 0 && ` 참고로 지금: ${f.feat.join(" · ")}.`}</>}</p>
+        : <>이 종목의 요즘 흔들림 크기만으로 계산한 &apos;평소&apos; 예보예요.</>}</p>
       {!good && (
-        <div className="fc-check">
-          <span className="muted">&apos;평소&apos; 예보가 맞는지 · 말한 확률 → 실제로 간 비율</span>
+        <details className="fc-check">
+          <summary>{checkLine(f)}</summary>
+          <span className="muted">말한 확률 → 실제로 간 비율</span>
           <table>
             <thead><tr><th /><th>과거 {f.calib.bins.n.toLocaleString("ko-KR")}번</th><th>앱 기록 {f.live.n.toLocaleString("ko-KR")}번</th></tr></thead>
             <tbody>
@@ -65,13 +80,10 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
             </tbody>
           </table>
           {f.live.n === 0 && <span className="muted">앱 기록: 매일 예보를 남기고 있어요. 20거래일이 지나면 채워져요.</span>}
-        </div>
+          <p className="fc-grade muted">{gradeText}</p>
+        </details>
       )}
-      <p className={`fc-grade ${good ? "ok" : "muted"}`}>
-        과거 채점({g.n.toLocaleString("ko-KR")}번 시험) · {line("v2")} · {line("v1")}.
-        {good ? (f.use === "v2" ? " 그래서 2차 재료로 보여 줘요." : " 그래서 차트 상황으로 보여 줘요.") : " 그래서 둘 다 빼고 평소 숫자로 보여 줘요."}
-        {good && cal.length > 0 && ` 확률이 맞는지: ${cal.map((b) => `'${Math.round((b.said / b.n) * 100)}%'라고 한 날 실제 ${Math.round((b.real / b.n) * 100)}%`).join(", ")}.`}
-      </p>
+      {good && <p className="fc-grade ok">{gradeText}</p>}
     </div>
   );
 }
