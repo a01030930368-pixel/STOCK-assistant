@@ -9,7 +9,7 @@ import { calibrate, emptyCoverage, moveRange, type Coverage } from "@/lib/moveRa
 import { emptySignals, testSignals, type Signals } from "@/lib/srSignals";
 import { bandSplit, entryOf, zones, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
 import { CHART_SYSTEM, gridPrompt, parseGrid, parseLines, stockPrompt, type GridAi } from "@/lib/chartAiText";
-import { addSample, emptyTable, evaluate, FEAT_LABEL, featAt, forecast, passes, rawAt, skill, stockOf, type Eval, type Raw, type Stock as FcStock, type Table } from "@/lib/forecast";
+import { addSample, emptyTable, evaluate, FEAT_LABEL, featAt, forecast, H, passes, rawAt, skill, stockOf, type Eval, type Raw, type Stock as FcStock, type Table } from "@/lib/forecast";
 import { keyV2, labelsV2, marketOfTicker, withV2, type Ctx } from "@/lib/forecast2";
 
 export const TICKER = /^[A-Z0-9.\-]{1,12}$/;
@@ -172,7 +172,7 @@ export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zon
 export type ForecastModel = { table: Table; eval: Eval; v2: { table: Table; eval: Eval; ctx: Ctx }; at: string };
 let fcRunning: Promise<ForecastModel | null> | null = null;
 export async function forecastModel(): Promise<ForecastModel | null> {
-  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast2' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast3' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
   if (r[0]) return r[0].body;
   fcRunning ??= (async () => {
     const tickers = await query<{ ticker: string }>(
@@ -197,7 +197,7 @@ export async function forecastModel(): Promise<ForecastModel | null> {
       v2: { table: tableOf(v2.stocks), eval: evaluate(v2.stocks, cutoff, 4), ctx: v2.ctx },
       at: today(),
     };
-    await save("forecast2", body, "rules");
+    await save("forecast3", body, "rules");
     return body;
   })().finally(() => { fcRunning = null; });
   return fcRunning;
@@ -221,13 +221,45 @@ export type ForecastView = {
   use: "v2" | "v1" | "base"; feat: string[]; cloud: { lo: number; hi: number; p: number }[];
   stop: { price: number; pct: number; p: number; base: number } | null;
   grade: { v1: Grade; v2: Grade; at: string };
+  calib: { bins: Eval["volBins"]; stop: Eval["volStop"] }; // '평소'가 과거에 맞았는지
+  live: Live; // 앱이 매일 남긴 예보의 실제 성적
 };
+// 실제 성적: 남겨 둔 예보 중 20거래일이 지난 것. 칸마다 말한 확률 합과 실제로 간 횟수.
+export type Live = { n: number; said: number[]; real: number[]; first: string | null };
+let liveCache: { at: number; v: Live } | null = null;
+async function liveGrade(): Promise<Live> {
+  if (liveCache && Date.now() - liveCache.at < 10 * 60_000) return liveCache.v;
+  const rows = await query<{ ticker: string; day: string; close: string; k: string; probs: number[]; later: string | null }>(
+    `SELECT f.ticker, to_char(f.day, 'YYYY-MM-DD') AS day, f.close, f.k, f.probs,
+       (SELECT p.close FROM price_history p WHERE p.ticker = f.ticker AND p.day > f.day ORDER BY p.day OFFSET ${H - 1} LIMIT 1) AS later
+     FROM forecast_log f WHERE f.day < current_date - 25 ORDER BY f.day`).catch(() => []);
+  const v: Live = { n: 0, said: [0, 0, 0, 0], real: [0, 0, 0, 0], first: null };
+  for (const r of rows) {
+    if (r.later === null) continue;
+    const ret = (Number(r.later) / Number(r.close) - 1) * 100, k = Number(r.k);
+    const o = ret >= k ? 0 : ret >= 0 ? 1 : ret >= -k ? 2 : 3;
+    v.n++; v.first ??= r.day;
+    r.probs.forEach((p, j) => { v.said[j] += p; if (j === o) v.real[j]++; });
+  }
+  liveCache = { at: Date.now(), v };
+  return v;
+}
 const gradeOf = (e: Eval): Grade => ({
   pass: passes(e), skill: [skill(e.halves[0], "model", "vol"), skill(e.halves[1], "model", "vol")], n: e.halves[0].n + e.halves[1].n, up: e.up,
 });
-export async function forecastFor(ticker: string): Promise<ForecastView | null> {
+// 보유·관심 종목은 하루 한 번 한꺼번에 기록해요(화면을 연 종목만 쌓이면 성적이 치우치니까).
+let loggedOn = "";
+async function logWatched() {
+  if (loggedOn === today()) return;
+  loggedOn = today();
+  const list = await query<{ ticker: string }>("SELECT ticker FROM holdings WHERE quantity > 0 UNION SELECT ticker FROM watchlist").catch(() => []);
+  for (const { ticker } of list) if (TICKER.test(ticker)) await forecastFor(ticker, false).catch(() => null);
+}
+
+export async function forecastFor(ticker: string, all = true): Promise<ForecastView | null> {
   const m = await forecastModel();
   if (!m) return null;
+  if (all) void logWatched();
   const bars = await candlesOf(ticker);
   const g1 = gradeOf(m.eval), g2 = gradeOf(m.v2.eval);
   const use = g2.pass ? "v2" : g1.pass ? "v1" : "base";
@@ -242,6 +274,12 @@ export async function forecastFor(ticker: string): Promise<ForecastView | null> 
   const cur = bars[bars.length - 1].close;
   const stopPrice = st ? Number(st.stop) : null;
   const stopPct = stopPrice && stopPrice < cur ? (stopPrice / cur - 1) * 100 : null;
+  // 오늘 보여 준 '평소' 예보를 남겨 둬요(종목·날마다 한 번). 20거래일 뒤 실제와 견줘 채점해요.
+  const last = bars[bars.length - 1];
+  await query(
+    `INSERT INTO forecast_log (ticker, day, close, k, probs) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (ticker, day) DO NOTHING`,
+    [ticker, last.day, last.close, f.k, JSON.stringify(f.base.map((p) => Math.round(p * 10000) / 10000))],
+  ).catch(() => undefined);
   const i = bars.length - 1;
   const v2key = (() => { const s = featAt(bars, i); return s ? keyOf(rawAt(bars, i, s.scale)) : null; })();
   return {
@@ -251,5 +289,7 @@ export async function forecastFor(ticker: string): Promise<ForecastView | null> 
     cloud: f.cloud,
     stop: stopPct === null ? null : { price: stopPrice!, pct: stopPct, p: f.stop(stopPct), base: f.baseStop(stopPct) },
     grade: { v1: g1, v2: g2, at: m.at },
+    calib: { bins: m.eval.volBins, stop: m.eval.volStop },
+    live: await liveGrade(),
   };
 }

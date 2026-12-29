@@ -28,6 +28,9 @@ describe("evaluate", () => {
     const e = evaluate(st, st[0].days[600], 5);
     expect(passes(e)).toBe(false);
     for (const h of e.halves) expect(Math.abs(skill(h, "model", "vol"))).toBeLessThan(0.3);
+    // '평소' 예보는 맞아야 해요: 4칸 각각 말한 확률과 실제 비율이 3%p 안
+    for (let j = 0; j < 4; j++) expect(Math.abs(e.volBins.said[j] - e.volBins.real[j]) / e.volBins.n).toBeLessThan(0.03);
+    expect(Math.abs(e.volStop.said - e.volStop.real) / e.volStop.n).toBeLessThan(0.05);
   }, 60000);
   it("passes when a real habit is planted, and stays calibrated", () => {
     const st = market(true);
