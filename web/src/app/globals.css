@@ -1964,3 +1964,25 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
   .sr-ladder-wrap { grid-template-columns: 1fr; }
   .fc-cloud { margin-top: 10px; }
 }
+
+/* AI 분석: 핵심 숫자판 + 작은 탭 */
+.sr-board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sr-tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sr-tile > .muted:first-child { font-size: 0.76rem; }
+.sr-tile b { font-size: 1.3rem; font-weight: 700; color: var(--fg); white-space: nowrap; }
+.sr-tile b .up, .sr-tile.up b { color: var(--up); }
+.sr-tile b .down, .sr-tile.down b { color: var(--down); }
+.sr-tile.warn b { color: #e0b25b; }
+.sr-tile small { font-size: 0.72rem; line-height: 1.4; }
+.sr-tabs { margin: 4px 0 0; }
+.sr-sub, .sr-cov { font-size: 0.76rem; margin: 0; }
+details.sr-legend summary, details.fc-check summary { cursor: pointer; color: var(--muted); font-size: 0.8rem; }
+details.fc-check[open] summary { margin-bottom: 4px; }
+details.fc-check summary { color: var(--fg); }
+@media (max-width: 720px) {
+  .sr-board { grid-template-columns: repeat(2, 1fr); }
+  .sr-tile b { font-size: 1.1rem; }
+  .sr-tabs button { padding: 5px 6px; font-size: 0.8rem; }
+}
+.sr-pane { display: flex; flex-direction: column; gap: 8px; }
+.sr-pane[hidden] { display: none; }

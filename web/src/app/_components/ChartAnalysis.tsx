@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, SeriesMarker, Time } from "lightweight-charts";
 import type { Candle } from "@/lib/candles";
 import type { Mark } from "@/lib/drawings";
-import { analyze, gradeMark, LOOKBACK, plainSentence, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
+import { analyze, gradeMark, LOOKBACK, tolOf, type CheckKey, type CheckStats, type SrLevel } from "@/lib/srLevels";
 import { candidates, RULES, verdict, type Tournament } from "@/lib/srTournament";
 import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
 import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
@@ -60,6 +60,9 @@ function Rung({ l, fmt, rec, log }: { l: SrLevel; fmt: (v: number) => string; re
   );
 }
 
+type Tab = "chart" | "fc" | "ladder" | "mine";
+const TABS: { k: Tab; label: string }[] = [{ k: "chart", label: "차트" }, { k: "fc", label: "20일 예보" }, { k: "ladder", label: "가격 사다리" }, { k: "mine", label: "내가 산 자리" }];
+
 export function rateOf(stats: CheckStats | undefined, key: CheckKey): { rate: number; n: number } | null {
   const s = stats?.[key];
   if (!s) return null;
@@ -83,6 +86,10 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const [check, setCheck] = useState<Check | null | "loading">("loading");
   const [mine, setMine] = useState<Mine | null>(null);
   const [fc, setFc] = useState<ForecastView | null>(null);
+  // 작은 탭: 차트 | 20일 예보 | 가격 사다리 | 내가 산 자리. 마지막에 본 탭을 기억해요.
+  const [tab, setTab] = useState<Tab>("chart");
+  useEffect(() => { const t = localStorage.getItem("aiTab") as Tab | null; if (t && TABS.some((x) => x.k === t)) setTab(t); }, []);
+  const pick = (t: Tab) => { setTab(t); localStorage.setItem("aiTab", t); };
   const box = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
 
@@ -224,14 +231,47 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const now = bandNow(a.levels, candles[candles.length - 1], a.current);
   const ladder = [...a.levels].sort((x, y) => y.price - x.price);
 
+  const view: Tab = tab === "mine" && !(mine && mine.total > 0) ? "chart" : tab;
   return (
     <div className="sr">
-      <div className="sr-headline panel">
-        <p>{plainSentence(a, fmt)}</p>
-        {now && <p className="sr-now">지금 {now.side === "resistance" ? "저항 " : now.side === "support" ? "지지 " : ""}띠({fmt(now.zoneLo)} ~ {fmt(now.zoneHi)}) 안이에요. 이 범위에서 오늘 어떻게 반응하는지 지켜볼 자리예요.</p>}
-        <span className="muted">AI가 아니라 앱이 최근 1년 일봉으로 계산한 거예요.</span>
+      <div className="sr-board">
+        <div className={`sr-tile ${a.trend.dir === "up" ? "up" : a.trend.dir === "down" ? "down" : ""}`}>
+          <span className="muted">지금 흐름</span>
+          <b>{a.trend.arrow} {a.trend.label}</b>
+          <small className="muted">{a.trend.why}</small>
+        </div>
+        <div className="sr-tile">
+          <span className="muted">20일 뒤 오를 확률</span>
+          <b>{fc ? `${Math.round(fc.up * 100)}%` : "…"}</b>
+          <small className="muted">{fc ? (fc.use === "base" ? "흔들림 크기로 본 '평소' 예보" : "과거 같은 상황 기준") : "계산 중"}</small>
+        </div>
+        <div className="sr-tile">
+          <span className="muted">가까운 지지 · 저항</span>
+          <b><span className="down">{a.support ? signed((a.support.zoneHi / a.current - 1) * 100) : "없음"}</span> / <span className="up">{up ? signed((up.zoneLo / a.current - 1) * 100) : "없음"}</span></b>
+          <small className="muted">{a.support ? fmt(a.support.zoneHi) : "-"} · {up ? fmt(up.zoneLo) : "-"}</small>
+        </div>
+        {fc?.stop ? (
+          <div className={`sr-tile ${fc.stop.p >= 0.4 ? "warn" : ""}`}>
+            <span className="muted">손절에 걸릴 확률 (20일)</span>
+            <b>{Math.round(fc.stop.p * 100)}%</b>
+            <small className="muted">손절 {fmt(fc.stop.price)} ({signed(fc.stop.pct)})</small>
+          </div>
+        ) : (
+          <div className="sr-tile">
+            <span className="muted">20일 보통 폭</span>
+            <b>{r20 ? <><span className="down">{signed(r20.lo)}</span> ~ <span className="up">{signed(r20.hi)}</span></> : "-"}</b>
+            <small className="muted">10번 중 8번은 이 안에서 움직였어요</small>
+          </div>
+        )}
       </div>
-      {fc && <ForecastCard f={fc} fmt={fmt} current={a.current} />}
+      {now && <p className="sr-now">지금 {now.side === "resistance" ? "저항 " : now.side === "support" ? "지지 " : ""}띠({fmt(now.zoneLo)} ~ {fmt(now.zoneHi)}) 안이에요. 오늘 어떻게 반응하는지 지켜볼 자리예요.</p>}
+      <nav className="segment small sr-tabs" role="tablist" aria-label="AI 분석 보기">
+        {TABS.filter((x) => x.k !== "mine" || (mine && mine.total > 0)).map((x) => (
+          <button key={x.k} type="button" role="tab" aria-selected={view === x.k} onClick={() => pick(x.k)}>{x.label}</button>
+        ))}
+      </nav>
+      {view === "fc" && (fc ? <ForecastCard f={fc} fmt={fmt} current={a.current} /> : <p className="muted">예보를 계산하고 있어요. 처음엔 조금 걸려요.</p>)}
+      <div className="sr-pane" hidden={view !== "chart"}>
       {tour && passed.length > 0 && (
         <div className="sr-pass panel">
           {passed.length ? (
@@ -254,48 +294,40 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         <div ref={box} className="sr-canvas" />
         <div ref={overlay} className="sr-bands" aria-hidden />
       </div>
-      <p className="sr-legend muted">
-        <span style={{ color: SUP }}>▬ 지지</span> <span style={{ color: RES }}>▬ 저항</span> 띠: 최근 1년 동안 값이 여러 번 꺾였던 범위(자주 꺾일수록 진해요, 점은 꺾인 날, 라벨의 숫자는 꺾인 횟수) ·
-        <span style={{ color: GOLD }}> ┅ 20일 보통 범위</span>: 지난 2년 동안 20일 움직임의 80%가 들어온 폭.
+      <details className="sr-legend muted">
+        <summary>ⓘ 띠와 점선 보는 법</summary>
+        <span style={{ color: SUP }}>▬ 지지</span> <span style={{ color: RES }}>▬ 저항</span> 띠: 최근 1년 동안 값이 여러 번 꺾였던 범위예요. 자주 꺾일수록 진하고, 점은 꺾인 날, 라벨 숫자는 꺾인 횟수예요.
+        <span style={{ color: GOLD }}> ┅ 20일 보통 범위</span>: 지난 2년 동안 20일 움직임의 80%가 들어온 폭이에요.
         검증해 보니 이 줄들이 아무 값보다 잘 버티지는 않았어요. 자주 오간 자리를 보여 주는 지도로만 보세요.
-      </p>
-
-      <div className="sr-cards">
-        <div className="sr-card">
-          <span className="muted">지금 흐름</span>
-          <b className={`big ${a.trend.dir === "up" ? "up" : a.trend.dir === "down" ? "down" : ""}`}>{a.trend.arrow} {a.trend.label}</b>
-          <span className="muted">{a.trend.why}</span>
+      </details>
+      <div className="sr-ai panel">
+        <div className="row2">
+          <b>✨ AI 해설</b>
+          {!ai.lines && <button type="button" className="soft" disabled={ai.loading} onClick={askAi}>{ai.loading ? "해설 받는 중…" : "AI 해설 보기"}</button>}
         </div>
-        <div className="sr-card sup">
-          <span className="muted">아래로 가장 가까운 지지</span>
-          {a.support ? (<>
-            <b className="big">{fmt(a.support.zoneLo)} ~ {fmt(a.support.zoneHi)}</b>
-            <small className="down">지금보다 {pctRange(a.support)}</small>
-            {rec(a.support)}
-          </>) : <><b className="big">없음</b><span className="muted">1년 안에 여러 번 닿은 값이 없어요</span></>}
-        </div>
-        <div className="sr-card res">
-          <span className="muted">위로 가장 가까운 저항</span>
-          {up ? (<>
-            <b className="big">{fmt(up.zoneLo)} ~ {fmt(up.zoneHi)}</b>
-            <small className="up">지금보다 {pctRange(up)}</small>
-            {rec(up)}
-          </>) : <><b className="big">없음</b><span className="muted">1년 안에 여러 번 닿은 값이 없어요</span></>}
-        </div>
-        <div className="sr-card range">
-          <span className="muted">보통 움직이는 폭</span>
-          {ranges.length ? ranges.map((r) => (
-            <span key={r.h} className="sr-range-row">
-              <b>{r.h}일</b> <span className="down">{signed(r.lo)}</span> ~ <span className="up">{signed(r.hi)}</span>
-              <span className="muted"> ({fmt(a.current * (1 + r.lo / 100))} ~ {fmt(a.current * (1 + r.hi / 100))})</span>
-            </span>
-          )) : <span className="muted">2년치 기록이 쌓이면 보여 드려요</span>}
-          {ranges.length > 0 && <span className="muted">지난 2년 동안 10번 중 8번은 이 폭 안에서 움직였어요. 방향 예측은 아니에요.</span>}
-          {covText(20) && <span className="muted">{covText(20)}</span>}
-        </div>
+        {ai.lines ? <ul>{ai.lines.map((x, i) => <li key={i}>{x}</li>)}</ul>
+          : ai.error ? <p className="down">{ai.error}</p>
+          : <p className="muted">위 숫자를 AI가 쉬운 말로 풀어 줘요. 누를 때만 AI를 쓰고, 오늘 받은 해설은 저장해 둬요.</p>}
+        <p className="meta">AI는 앱이 계산한 숫자만 설명해요. 사라·팔라는 말은 하지 않아요.</p>
       </div>
 
-      <h3 className="sr-h">가격 사다리 <span className="muted">지금 값이 줄들 사이 어디쯤인지</span></h3>
+      <details className="sr-how">
+        <summary>내가 그은 선 평가 {graded.length ? `(${graded.length}개)` : ""}</summary>
+        {graded.length === 0 ? <p className="muted">가격 탭에서 지지·저항선을 그으면 여기서 평가해 드려요.</p> : (
+          <div className="sr-list">
+            {graded.map(({ m, g }) => (
+              <div key={m.id} className="sr-row mine">
+                <span className="sr-kind">{m.kind === "support" ? "지지" : "저항"}</span>
+                <b className="sr-price">{fmt(m.low)}{m.high !== null ? ` ~ ${fmt(m.high)}` : ""}</b>
+                <span className="sr-verdict">{g.verdict}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </details>
+      </div>
+
+      {view === "ladder" && (<>
       {ladder.length === 0 ? <p className="muted">두 번 넘게 닿은 값대가 없어요. 줄이 뚜렷하지 않은 차트예요.</p> : (
         <div className={fc ? "sr-ladder-wrap" : undefined}>
         <div className="sr-ladder">
@@ -308,6 +340,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         {fc && <ForecastCloud f={fc} fmt={fmt} current={a.current} />}
         </div>
       )}
+      {covText(20) && <p className="muted sr-cov">20일 보통 범위 {covText(20)}</p>}
 
       {sigs.some((s) => s.v.pass) && (
         <div className="sr-pass panel">
@@ -318,9 +351,11 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         </div>
       )}
 
-      {mine && mine.total > 0 && (
+      </>)}
+
+      {view === "mine" && mine && mine.total > 0 && (
         <>
-          <h3 className="sr-h">내가 산 자리 <span className="muted">내 매수 {mine.total}번, 산 날까지의 차트로 봤어요</span></h3>
+          <p className="muted sr-sub">내 매수 {mine.total}번, 산 날까지의 차트로 봤어요</p>
           <div className="my-zones">
             {mine.all.map((z) => (
               <div key={z.zone} className={`my-zone ${z.zone}`}>
@@ -360,31 +395,6 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         </>
       )}
 
-      <div className="sr-ai panel">
-        <div className="row2">
-          <b>✨ AI 해설</b>
-          {!ai.lines && <button type="button" className="soft" disabled={ai.loading} onClick={askAi}>{ai.loading ? "해설 받는 중…" : "AI 해설 보기"}</button>}
-        </div>
-        {ai.lines ? <ul>{ai.lines.map((x, i) => <li key={i}>{x}</li>)}</ul>
-          : ai.error ? <p className="down">{ai.error}</p>
-          : <p className="muted">위 숫자를 AI가 쉬운 말로 풀어 줘요. 누를 때만 AI를 쓰고, 오늘 받은 해설은 저장해 둬요.</p>}
-        <p className="meta">AI는 앱이 계산한 숫자만 설명해요. 사라·팔라는 말은 하지 않아요.</p>
-      </div>
-
-      <details className="sr-how">
-        <summary>내가 그은 선 평가 {graded.length ? `(${graded.length}개)` : ""}</summary>
-        {graded.length === 0 ? <p className="muted">가격 탭에서 지지·저항선을 그으면 여기서 평가해 드려요.</p> : (
-          <div className="sr-list">
-            {graded.map(({ m, g }) => (
-              <div key={m.id} className="sr-row mine">
-                <span className="sr-kind">{m.kind === "support" ? "지지" : "저항"}</span>
-                <b className="sr-price">{fmt(m.low)}{m.high !== null ? ` ~ ${fmt(m.high)}` : ""}</b>
-                <span className="sr-verdict">{g.verdict}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </details>
     </div>
   );
 }
