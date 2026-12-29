@@ -121,14 +121,17 @@ export function samples(bars: Candle[], step = 1): Sample[] {
 
 // 표: 칸마다 z 히스토그램(끝 칸 포함 NB+2칸)
 export type Hist = number[];
-export type Table = { all: { z: Hist; zMin: Hist; n: number }; cells: Record<string, { z: Hist; zMin: Hist; n: number }> };
+// all.sz, sz2: z의 합과 제곱합. 표를 만든 기간의 평균 흐름(올랐던 시기면 +)을 빼는 데 써요.
+export type Table = { all: { z: Hist; zMin: Hist; n: number; sz?: number; sz2?: number }; cells: Record<string, { z: Hist; zMin: Hist; n: number }> };
 const bin = (z: number) => (z < Z_LO ? 0 : z >= Z_HI ? NB + 1 : 1 + Math.floor((z - Z_LO) / Z_STEP));
 const zeros = () => new Array(NB + 2).fill(0);
 
-export function emptyTable(): Table { return { all: { z: zeros(), zMin: zeros(), n: 0 }, cells: {} }; }
+export function emptyTable(): Table { return { all: { z: zeros(), zMin: zeros(), n: 0, sz: 0, sz2: 0 }, cells: {} }; }
 export function addSample(t: Table, s: Sample) {
   const c = (t.cells[s.key] ??= { z: zeros(), zMin: zeros(), n: 0 });
   for (const h of [t.all, c]) { h.z[bin(s.z)]++; h.zMin[bin(s.zMin)]++; h.n++; }
+  t.all.sz = (t.all.sz ?? 0) + s.z;
+  t.all.sz2 = (t.all.sz2 ?? 0) + s.z * s.z;
 }
 
 // 상황 칸의 분포(전체 쪽으로 축소). 각 칸의 확률 배열.
@@ -142,6 +145,18 @@ export function cellDist(t: Table, key: string, which: "z" | "zMin" = "z"): numb
 export function allDist(t: Table, which: "z" | "zMin" = "z"): number[] {
   const n0 = t.all.n || 1;
   return t.all[which].map((a) => a / n0);
+}
+
+export const driftOf = (t: Table) => (t.all.n && t.all.sz !== undefined ? t.all.sz / t.all.n : 0);
+// 빼 줄 만큼: 표 기간의 평균 흐름. 앞으로는 '20일 뒤 평균 본전'으로 봐요.
+// 표본이 적으면 평균 자체가 우연으로 흔들리니, 우연 범위(표준오차 2배)를 넘는 만큼만 빼요.
+// 20일 수익은 날마다 겹쳐서, 서로 다른 표본은 n/20개쯤으로 쳐요(넉넉하게).
+export function shiftOf(t: Table): number {
+  const n = t.all.n, m = driftOf(t);
+  if (!n || t.all.sz2 === undefined) return 0;
+  const sd = Math.sqrt(Math.max(0, t.all.sz2 / n - m * m));
+  const se = sd / Math.sqrt(Math.max(1, n / H));
+  return Math.sign(m) * Math.max(0, Math.abs(m) - 2 * se);
 }
 
 // z 분포에서 'z < x' 확률(칸 안에서는 고르게 퍼졌다고 봐요)
@@ -175,9 +190,10 @@ export function ownBins(rets: number[], k: number): number[] {
   return p.map((x) => x / Math.max(1, rets.length));
 }
 // 모델: z 분포를 % 칸으로. 위에서부터 [+k 이상, 0~+k, −k~0, −k 이하]
-export function modelBins(p: number[], scale: number, k: number): number[] {
-  const z = (pct: number) => Math.log(1 + pct / 100) / scale;
-  const a = cdf(p, z(-k)), b = cdf(p, 0), c = cdf(p, z(k));
+// m: 빼 줄 평균 흐름(drift). 표를 만든 기간에 시장이 많이 올랐다고 앞으로도 그만큼 오른다고 보지 않게, 평균은 0으로 맞춰요.
+export function modelBins(p: number[], scale: number, k: number, m = 0): number[] {
+  const z = (pct: number) => Math.log(1 + pct / 100) / scale + m;
+  const a = cdf(p, z(-k)), b = cdf(p, z(0)), c = cdf(p, z(k));
   return [1 - c, c - b, b - a, a];
 }
 const outcomeBin = (r: number, k: number) => (r >= k ? 0 : r >= 0 ? 1 : r >= -k ? 2 : 3);
@@ -259,8 +275,9 @@ export function evaluate(stocks: Stock[], cutoff: string, step = 3): Eval {
       const r = (closes[s.i + H] / closes[s.i] - 1) * 100;
       const o = outcomeBin(r, k);
       const pBase = ownBins(own, k);
-      const pVol = modelBins(allDist(t), s.scale, k);
-      const pModel = modelBins(cellDist(t, s.key), s.scale, k);
+      const m = shiftOf(t);
+      const pVol = modelBins(allDist(t), s.scale, k, m);
+      const pModel = modelBins(cellDist(t, s.key), s.scale, k, m);
       const a = acc[st.group];
       const rb = rps(pBase, o), rv = rps(pVol, o), rm = rps(pModel, o);
       a.n++; a.base += rb; a.vol += rv; a.model += rm; a.dm.push(rb - rm); a.dv.push(rb - rv); a.ds.push(rv - rm);
@@ -313,12 +330,13 @@ export function forecast(bars: Candle[], t: Table, situational = true, keyOf?: (
   const key = keyOf ? keyOf(rawAt(bars, i, s.scale)) : cellKey(s.f);
   const p = situational ? cellDist(t, key) : allDist(t);
   const pMin = situational ? cellDist(t, key, "zMin") : allDist(t, "zMin");
-  const model = modelBins(p, s.scale, k);
-  const base = modelBins(allDist(t), s.scale, k); // 평소: 상황은 안 보고 지금 흔들림 크기만 본 예보
+  const m = shiftOf(t);
+  const model = modelBins(p, s.scale, k, m);
+  const base = modelBins(allDist(t), s.scale, k, m); // 평소: 상황은 안 보고 지금 흔들림 크기만 본 예보
   const step = k / 2;
   const cloud: Forecast["cloud"] = [];
   for (let lo = -3 * k; lo < 3 * k; lo += step) {
-    const z = (pct: number) => Math.log(Math.max(0.01, 1 + pct / 100)) / s.scale;
+    const z = (pct: number) => Math.log(Math.max(0.01, 1 + pct / 100)) / s.scale + m;
     cloud.push({ lo, hi: lo + step, p: cdf(p, z(lo + step)) - cdf(p, z(lo)) });
   }
   return {
