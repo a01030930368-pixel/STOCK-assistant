@@ -3,6 +3,10 @@
 import type { ForecastView } from "@/lib/chartAi";
 
 const pc = (v: number) => `${Math.round(v * 100)}%`;
+const cell = (said: number, real: number, n: number) => {
+  const a = Math.round((said / n) * 100), b = Math.round((real / n) * 100);
+  return <td className={Math.abs(a - b) > 5 ? "warn" : ""}>{a}% → <b>{b}%</b></td>;
+};
 const sg = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`;
 
 // A: 20일 뒤 4칸 확률 막대 + B: 손절에 걸릴 확률 한 줄. 숫자는 앱이 계산해요(AI 아님).
@@ -49,6 +53,20 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
       <p className="muted fc-why">{good
         ? <>지금 상황: {f.feat.join(" · ")}. 과거 모든 종목에서 이런 날이 {f.n.toLocaleString("ko-KR")}번 있었어요. 세로 금은 상황을 안 보고 흔들림 크기만 본 &apos;평소&apos;예요.</>
         : <>이 숫자는 &apos;평소&apos; 예보예요. 다른 재료는 빼고, 이 종목의 요즘 흔들림 크기만으로 모든 종목의 과거 20일 움직임을 맞춰 계산했어요.{f.feat.length > 0 && ` 참고로 지금: ${f.feat.join(" · ")}.`}</>}</p>
+      {!good && (
+        <div className="fc-check">
+          <span className="muted">&apos;평소&apos; 예보가 맞는지 · 말한 확률 → 실제로 간 비율</span>
+          <table>
+            <thead><tr><th /><th>과거 {f.calib.bins.n.toLocaleString("ko-KR")}번</th><th>앱 기록 {f.live.n.toLocaleString("ko-KR")}번</th></tr></thead>
+            <tbody>
+              {labels.map((l, j) => (
+                <tr key={j}><td>{l}</td>{cell(f.calib.bins.said[j], f.calib.bins.real[j], f.calib.bins.n)}{f.live.n > 0 ? cell(f.live.said[j], f.live.real[j], f.live.n) : <td className="muted">-</td>}</tr>
+              ))}
+            </tbody>
+          </table>
+          {f.live.n === 0 && <span className="muted">앱 기록: 매일 예보를 남기고 있어요. 20거래일이 지나면 채워져요.</span>}
+        </div>
+      )}
       <p className={`fc-grade ${good ? "ok" : "muted"}`}>
         과거 채점({g.n.toLocaleString("ko-KR")}번 시험) · {line("v2")} · {line("v1")}.
         {good ? (f.use === "v2" ? " 그래서 2차 재료로 보여 줘요." : " 그래서 차트 상황으로 보여 줘요.") : " 그래서 둘 다 빼고 평소 숫자로 보여 줘요."}

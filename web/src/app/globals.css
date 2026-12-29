@@ -1944,6 +1944,11 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .fc-why, .fc-grade { font-size: 0.78rem; }
 .fc-grade.ok { color: #5fbf9a; }
 .fc-stop .warn { color: #e0b25b; }
+.fc-check { display: grid; gap: 4px; font-size: 0.78rem; overflow-x: auto; }
+.fc-check table { border-collapse: collapse; max-width: 460px; }
+.fc-check th, .fc-check td { padding: 3px 8px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; font-weight: 400; }
+.fc-check th:first-child, .fc-check td:first-child { text-align: left; color: var(--muted); }
+.fc-check td.warn { color: #e0b25b; }
 .sr-ladder-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: start; }
 .fc-cloud { display: grid; gap: 2px; font-size: 0.72rem; }
 .fc-cloud-h { margin-bottom: 2px; }

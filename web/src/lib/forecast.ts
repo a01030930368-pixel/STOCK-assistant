@@ -198,6 +198,9 @@ export type Eval = {
   up: Calib; // '오를 확률'이 이만큼이라고 한 날, 실제로 오른 비율
   bins: Calib; // 4칸 확률 전부
   stop: { n: number; base: number; vol: number; model: number }; // '−k 아래로 한 번이라도 내려갈 확률' Brier(낮을수록 좋음)
+  // '평소' 예보가 맞는지: 4칸 각각 말한 확률의 평균과 실제로 그 칸에 간 비율, 손절(−k) 확률도 같은 식으로
+  volBins: { n: number; said: number[]; real: number[] };
+  volStop: { n: number; said: number; real: number };
   cutoff: string; stocks: number;
 };
 type Acc = { n: number; base: number; vol: number; model: number; dm: number[]; dv: number[]; ds: number[] };
@@ -242,6 +245,8 @@ export function evaluate(stocks: Stock[], cutoff: string, step = 3): Eval {
   const acc: [Acc, Acc] = [{ n: 0, base: 0, vol: 0, model: 0, dm: [], dv: [], ds: [] }, { n: 0, base: 0, vol: 0, model: 0, dm: [], dv: [], ds: [] }];
   const up = calib(), bins = calib();
   const stop = { n: 0, base: 0, vol: 0, model: 0 };
+  const volBins = { n: 0, said: [0, 0, 0, 0], real: [0, 0, 0, 0] };
+  const volStop = { n: 0, said: 0, real: 0 };
   for (const st of stocks) {
     const t = tables[st.group === 0 ? 1 : 0]; // 다른 무리로 만든 표
     if (!t.all.n) continue;
@@ -259,6 +264,7 @@ export function evaluate(stocks: Stock[], cutoff: string, step = 3): Eval {
       const a = acc[st.group];
       const rb = rps(pBase, o), rv = rps(pVol, o), rm = rps(pModel, o);
       a.n++; a.base += rb; a.vol += rv; a.model += rm; a.dm.push(rb - rm); a.dv.push(rb - rv); a.ds.push(rv - rm);
+      volBins.n++; pVol.forEach((p, j) => { volBins.said[j] += p; if (j === o) volBins.real[j]++; });
       const pUp = pModel[0] + pModel[1];
       addCal(up, pUp, r >= 0);
       pModel.forEach((p, j) => addCal(bins, p, j === o));
@@ -269,13 +275,14 @@ export function evaluate(stocks: Stock[], cutoff: string, step = 3): Eval {
       const pb = ownN ? ownHit / ownN : 0;
       const zk = Math.log(1 - k / 100) / s.scale;
       const pm = cdf(cellDist(t, s.key, "zMin"), zk), pv = cdf(allDist(t, "zMin"), zk), y = hit ? 1 : 0;
+      volStop.n++; volStop.said += pv; volStop.real += y;
       stop.n++; stop.base += (pb - y) ** 2; stop.vol += (pv - y) ** 2; stop.model += (pm - y) ** 2;
     }
   }
   const score = (a: Acc): Score => ({
     n: a.n, base: a.n ? a.base / a.n : 0, vol: a.n ? a.vol / a.n : 0, model: a.n ? a.model / a.n : 0, zModel: pairZ(a.dm), zVol: pairZ(a.dv), zSit: pairZ(a.ds),
   });
-  return { halves: [score(acc[0]), score(acc[1])], up, bins, stop: { n: stop.n, base: stop.n ? stop.base / stop.n : 0, vol: stop.n ? stop.vol / stop.n : 0, model: stop.n ? stop.model / stop.n : 0 }, cutoff, stocks: stocks.length };
+  return { halves: [score(acc[0]), score(acc[1])], up, bins, stop: { n: stop.n, base: stop.n ? stop.base / stop.n : 0, vol: stop.n ? stop.vol / stop.n : 0, model: stop.n ? stop.model / stop.n : 0 }, volBins, volStop, cutoff, stocks: stocks.length };
 }
 
 // 나아진 정도(%): 비교 대상 점수보다 몇 % 덜 틀렸나

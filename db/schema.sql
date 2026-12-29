@@ -862,6 +862,17 @@ CREATE TABLE chart_ai (
   PRIMARY KEY (key, day)
 );
 
+-- 가격 예상 기록: 그날 보여 준 '평소' 4칸 확률(+k 이상, 0~+k, −k~0, −k 이하). 20거래일 뒤 실제와 견줘 채점해요.
+CREATE TABLE forecast_log (
+  ticker      TEXT NOT NULL,
+  day         DATE NOT NULL,
+  close       NUMERIC(18, 4) NOT NULL,
+  k           NUMERIC(6, 2) NOT NULL,
+  probs       JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (ticker, day)
+);
+
 -- 주간 앱 점검: 날마다 무슨 일이 몇 번 실패했는지
 CREATE TABLE health_counts (
   day     DATE NOT NULL,

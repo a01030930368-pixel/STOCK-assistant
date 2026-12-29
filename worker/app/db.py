@@ -713,6 +713,15 @@ MIGRATIONS = [
          model TEXT NOT NULL DEFAULT '',
          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
          PRIMARY KEY (key, day))""",
+    # 가격 예상 기록: 그날 보여 준 '평소' 4칸 확률을 남겨 두고 20거래일 뒤 실제와 견줘 채점해요.
+    """CREATE TABLE IF NOT EXISTS forecast_log (
+         ticker TEXT NOT NULL,
+         day DATE NOT NULL,
+         close NUMERIC(18, 4) NOT NULL,
+         k NUMERIC(6, 2) NOT NULL,
+         probs JSONB NOT NULL,
+         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+         PRIMARY KEY (ticker, day))""",
 ]
 
 
