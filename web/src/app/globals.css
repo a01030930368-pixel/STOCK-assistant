@@ -1924,3 +1924,38 @@ textarea.autotext { resize: none; overflow: hidden; min-height: 2.2em; line-heig
 .buy-chip b.good { color: #5fbf9a; } .buy-chip b.warn { color: #e0b25b; } .buy-chip b.up { color: var(--up); } .buy-chip b.down { color: var(--down); }
 .my-zones.two { grid-template-columns: repeat(2, 1fr); margin-top: 8px; }
 @media (max-width: 720px) { .my-zones.two { grid-template-columns: 1fr; } }
+
+/* 가격 예상 확률 (AI 분석 탭) */
+.fc { display: grid; gap: 8px; margin: 12px 0; }
+.fc-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.fc-head .muted { font-size: 0.8rem; }
+.fc-bars { display: grid; gap: 6px; }
+.fc-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 44px 70px; gap: 10px; align-items: center; font-size: 0.86rem; }
+.fc-label { display: grid; }
+.fc-label small { font-size: 0.72rem; }
+.fc-track { position: relative; height: 12px; border-radius: 6px; background: var(--line); }
+.fc-track i { display: block; height: 100%; border-radius: 6px; }
+.fc-row.up .fc-track i { background: var(--up); opacity: 0.85; }
+.fc-row.down .fc-track i { background: var(--down); opacity: 0.85; }
+.fc-track em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
+.fc-p { text-align: right; }
+.fc-base { font-size: 0.76rem; }
+.fc-sum, .fc-stop, .fc-why, .fc-grade { margin: 0; font-size: 0.86rem; }
+.fc-why, .fc-grade { font-size: 0.78rem; }
+.fc-grade.ok { color: #5fbf9a; }
+.fc-stop .warn { color: #e0b25b; }
+.sr-ladder-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 10px; align-items: start; }
+.fc-cloud { display: grid; gap: 2px; font-size: 0.72rem; }
+.fc-cloud-h { margin-bottom: 2px; }
+.fc-cell { position: relative; display: flex; color: var(--fg); justify-content: space-between; gap: 4px; padding: 2px 6px; border-radius: 4px; overflow: hidden; }
+.fc-cell i { position: absolute; inset: 0; z-index: 0; }
+.fc-cell.up i { background: var(--up); }
+.fc-cell.down i { background: var(--down); }
+.fc-cell span, .fc-cell b { position: relative; z-index: 1; }
+.fc-cell.now { outline: 1px solid var(--accent); }
+@media (max-width: 640px) {
+  .fc-row { grid-template-columns: 104px minmax(0, 1fr) 36px; }
+  .fc-base { display: none; }
+  .sr-ladder-wrap { grid-template-columns: 1fr; }
+  .fc-cloud { margin-top: 10px; }
+}

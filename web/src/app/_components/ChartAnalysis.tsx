@@ -10,6 +10,8 @@ import { moveRange, type Coverage, type Range } from "@/lib/moveRange";
 import { SIGNALS, sigVerdict, type SigHalf, type Signals } from "@/lib/srSignals";
 import { ZONE_LABEL, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
 import { bandNow, bandOpacity, reactions, type Reaction } from "@/lib/srReactions";
+import type { ForecastView } from "@/lib/chartAi";
+import { ForecastCard, ForecastCloud } from "./ForecastCard";
 
 // 종목 차트의 "AI 분석" 탭. 줄과 숫자는 앱이 규칙으로 바로 계산하고, AI 해설은 버튼을 눌렀을 때만 불러요.
 const UP = "#e8806f", DOWN = "#86a8e6", MUTED = "#9b968b", LINE = "#1b1b1f", GOLD = "#c9a96b";
@@ -80,6 +82,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
   const [ai, setAi] = useState<{ lines?: string[]; error?: string; loading?: boolean }>({});
   const [check, setCheck] = useState<Check | null | "loading">("loading");
   const [mine, setMine] = useState<Mine | null>(null);
+  const [fc, setFc] = useState<ForecastView | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
 
@@ -88,6 +91,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
     fetch("/chart/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticker, peek: true }) })
       .then((r) => r.json()).then((j) => { if (j.lines) setAi({ lines: j.lines }); }).catch(() => undefined);
     fetch("/chart/ai/check").then((r) => r.json()).then((j) => setCheck(j.check ?? null)).catch(() => setCheck(null));
+    fetch(`/chart/ai/forecast?t=${encodeURIComponent(ticker)}`).then((r) => r.json()).then((j) => setFc(j.forecast ?? null)).catch(() => undefined);
     fetch(`/chart/ai/mine?t=${encodeURIComponent(ticker)}`).then((r) => r.json()).then((j) => { if (j.all) setMine(j); }).catch(() => undefined);
   }, [ticker]);
 
@@ -227,6 +231,7 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
         {now && <p className="sr-now">지금 {now.side === "resistance" ? "저항 " : now.side === "support" ? "지지 " : ""}띠({fmt(now.zoneLo)} ~ {fmt(now.zoneHi)}) 안이에요. 이 범위에서 오늘 어떻게 반응하는지 지켜볼 자리예요.</p>}
         <span className="muted">AI가 아니라 앱이 최근 1년 일봉으로 계산한 거예요.</span>
       </div>
+      {fc && <ForecastCard f={fc} fmt={fmt} current={a.current} />}
       {tour && passed.length > 0 && (
         <div className="sr-pass panel">
           {passed.length ? (
@@ -292,12 +297,15 @@ export default function ChartAnalysis({ ticker, market, candles, current, marks 
 
       <h3 className="sr-h">가격 사다리 <span className="muted">지금 값이 줄들 사이 어디쯤인지</span></h3>
       {ladder.length === 0 ? <p className="muted">두 번 넘게 닿은 값대가 없어요. 줄이 뚜렷하지 않은 차트예요.</p> : (
+        <div className={fc ? "sr-ladder-wrap" : undefined}>
         <div className="sr-ladder">
           {r20 && <div className="sr-rung band"><span className="sr-rung-kind">┅ 20일 범위 위끝</span><b className="sr-price">{fmt(a.current * (1 + r20.hi / 100))}</b><span className="up">{signed(r20.hi)}</span></div>}
           {ladder.filter((l) => l.price > a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} rec={rec(l)} log={reactions(bars, l.zoneLo, l.zoneHi)} />)}
           <div className="sr-rung now"><span className="sr-rung-kind">● 지금</span><b className="sr-price">{fmt(a.current)}</b><span className="muted">{a.trend.arrow} {a.trend.label}</span></div>
           {ladder.filter((l) => l.price <= a.current).map((l) => <Rung key={l.price} l={l} fmt={fmt} rec={rec(l)} log={reactions(bars, l.zoneLo, l.zoneHi)} />)}
           {r20 && <div className="sr-rung band"><span className="sr-rung-kind">┅ 20일 범위 아래끝</span><b className="sr-price">{fmt(a.current * (1 + r20.lo / 100))}</b><span className="down">{signed(r20.lo)}</span></div>}
+        </div>
+        {fc && <ForecastCloud f={fc} fmt={fmt} current={a.current} />}
         </div>
       )}
 

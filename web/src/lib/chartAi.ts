@@ -9,6 +9,7 @@ import { calibrate, emptyCoverage, moveRange, type Coverage } from "@/lib/moveRa
 import { emptySignals, testSignals, type Signals } from "@/lib/srSignals";
 import { bandSplit, entryOf, zones, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
 import { CHART_SYSTEM, gridPrompt, parseGrid, parseLines, stockPrompt, type GridAi } from "@/lib/chartAiText";
+import { addSample, emptyTable, evaluate, FEAT_LABEL, forecast, passes, skill, stockOf, type Eval, type Stock as FcStock, type Table } from "@/lib/forecast";
 
 export const TICKER = /^[A-Z0-9.\-]{1,12}$/;
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
@@ -162,4 +163,72 @@ export async function myEntries(): Promise<(Entry & { ticker: string })[]> {
 export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zone[]; total: number; band: BandSplit }> {
   const e = await myEntries();
   return { mine: e.filter((x) => x.ticker === ticker).reverse(), all: zones(e), total: e.filter((x) => x.zone !== null).length, band: bandSplit(e) };
+}
+
+// ---------------------------------------------------------------- 가격 예상 확률(AI 없음)
+// 일봉이 400개 넘는 모든 종목으로 일주일에 한 번 표를 만들고 채점해서 저장해요. 종목 화면은 그 표로 바로 예보해요.
+export type ForecastModel = { table: Table; eval: Eval; at: string };
+let fcRunning: Promise<ForecastModel | null> | null = null;
+export async function forecastModel(): Promise<ForecastModel | null> {
+  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast1' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  if (r[0]) return r[0].body;
+  fcRunning ??= (async () => {
+    const tickers = await query<{ ticker: string }>(
+      "SELECT ticker FROM price_history GROUP BY ticker HAVING count(*) >= 400 ORDER BY ticker LIMIT 800").catch(() => []);
+    const stocks: FcStock[] = [];
+    for (const { ticker } of tickers) {
+      stocks.push(stockOf(ticker, await allCandlesOf(ticker), 2));
+      await new Promise((ok) => setImmediate(ok));
+    }
+    if (!stocks.length) return null;
+    // 앞 60% 기간으로 만든 표로 뒤 40%를 채점해요.
+    const days = stocks.flatMap((s) => s.s.map((x) => x.day)).sort();
+    const cutoff = days[Math.floor(days.length * 0.6)];
+    const ev = evaluate(stocks, cutoff, 4);
+    const table = emptyTable();
+    for (const st of stocks) for (const s of st.s) addSample(table, s);
+    const body: ForecastModel = { table, eval: ev, at: today() };
+    await save("forecast1", body, "rules");
+    return body;
+  })().finally(() => { fcRunning = null; });
+  return fcRunning;
+}
+
+async function allCandlesOf(ticker: string): Promise<Candle[]> {
+  const rows = await query<{ open: string | null; high: string | null; low: string | null; close: string; volume: string | null; day: string }>(
+    "SELECT to_char(day, 'YYYY-MM-DD') AS day, open, high, low, close, volume FROM price_history WHERE ticker = $1 ORDER BY day", [ticker]).catch(() => []);
+  return rows.map((p) => {
+    const close = Number(p.close);
+    return { day: p.day, close, volume: p.volume === null ? null : Number(p.volume),
+      open: p.open === null ? close : Number(p.open), high: p.high === null ? close : Number(p.high), low: p.low === null ? close : Number(p.low) };
+  });
+}
+
+// 화면에 보낼 예보: 함수 대신 숫자로 풀어서 보내요. 손절은 지금 들고 있으면 가장 최근 매수일지의 손절값으로 계산해요.
+export type ForecastView = {
+  k: number; model: number[]; base: number[]; up: number; baseUp: number; n: number;
+  feat: string[]; cloud: { lo: number; hi: number; p: number }[];
+  stop: { price: number; pct: number; p: number; base: number } | null;
+  grade: { pass: boolean; skill: [number, number]; n: number; up: Eval["up"]; at: string };
+};
+export async function forecastFor(ticker: string): Promise<ForecastView | null> {
+  const m = await forecastModel();
+  if (!m) return null;
+  const bars = await candlesOf(ticker);
+  const f = forecast(bars, m.table);
+  if (!f) return null;
+  const [st] = await query<{ stop: string }>(
+    `SELECT b.stop_price AS stop FROM buy_entries b JOIN positions p ON p.id = b.position_id
+     WHERE p.ticker = $1 AND EXISTS (SELECT 1 FROM holdings h WHERE h.ticker = $1 AND h.quantity > 0)
+     ORDER BY b.trade_date DESC, b.id DESC LIMIT 1`, [ticker]).catch(() => []);
+  const cur = bars[bars.length - 1].close;
+  const stopPrice = st ? Number(st.stop) : null;
+  const stopPct = stopPrice && stopPrice < cur ? (stopPrice / cur - 1) * 100 : null;
+  return {
+    k: f.k, model: f.model, base: f.base, up: f.up, baseUp: f.baseUp, n: f.n,
+    feat: [FEAT_LABEL.trend[f.feat.trend], FEAT_LABEL.zone[f.feat.zone], FEAT_LABEL.vol[f.feat.vol], FEAT_LABEL.candle[f.feat.candle]],
+    cloud: f.cloud,
+    stop: stopPct === null ? null : { price: stopPrice!, pct: stopPct, p: f.stop(stopPct), base: f.baseStop(stopPct) },
+    grade: { pass: passes(m.eval), skill: [skill(m.eval.halves[0], "model", "vol"), skill(m.eval.halves[1], "model", "vol")], n: m.eval.halves[0].n + m.eval.halves[1].n, up: m.eval.up, at: m.at },
+  };
 }
