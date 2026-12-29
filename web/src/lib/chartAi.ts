@@ -9,7 +9,8 @@ import { calibrate, emptyCoverage, moveRange, type Coverage } from "@/lib/moveRa
 import { emptySignals, testSignals, type Signals } from "@/lib/srSignals";
 import { bandSplit, entryOf, zones, type BandSplit, type Entry, type Zone } from "@/lib/myEntries";
 import { CHART_SYSTEM, gridPrompt, parseGrid, parseLines, stockPrompt, type GridAi } from "@/lib/chartAiText";
-import { addSample, emptyTable, evaluate, FEAT_LABEL, forecast, passes, skill, stockOf, type Eval, type Stock as FcStock, type Table } from "@/lib/forecast";
+import { addSample, emptyTable, evaluate, FEAT_LABEL, featAt, forecast, passes, rawAt, skill, stockOf, type Eval, type Raw, type Stock as FcStock, type Table } from "@/lib/forecast";
+import { keyV2, labelsV2, marketOfTicker, withV2, type Ctx } from "@/lib/forecast2";
 
 export const TICKER = /^[A-Z0-9.\-]{1,12}$/;
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
@@ -167,10 +168,11 @@ export async function mineFor(ticker: string): Promise<{ mine: Entry[]; all: Zon
 
 // ---------------------------------------------------------------- 가격 예상 확률(AI 없음)
 // 일봉이 400개 넘는 모든 종목으로 일주일에 한 번 표를 만들고 채점해서 저장해요. 종목 화면은 그 표로 바로 예보해요.
-export type ForecastModel = { table: Table; eval: Eval; at: string };
+// 1차(차트 상황)와 2차(모멘텀·1주 반전·시장 흐름·큰 사건 날) 두 가지를 같은 방법으로 채점해요.
+export type ForecastModel = { table: Table; eval: Eval; v2: { table: Table; eval: Eval; ctx: Ctx }; at: string };
 let fcRunning: Promise<ForecastModel | null> | null = null;
 export async function forecastModel(): Promise<ForecastModel | null> {
-  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast1' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
+  const r = await query<{ body: ForecastModel }>("SELECT body FROM chart_ai WHERE key = 'forecast2' AND day > current_date - 7 ORDER BY day DESC LIMIT 1").catch(() => []);
   if (r[0]) return r[0].body;
   fcRunning ??= (async () => {
     const tickers = await query<{ ticker: string }>(
@@ -184,11 +186,18 @@ export async function forecastModel(): Promise<ForecastModel | null> {
     // 앞 60% 기간으로 만든 표로 뒤 40%를 채점해요.
     const days = stocks.flatMap((s) => s.s.map((x) => x.day)).sort();
     const cutoff = days[Math.floor(days.length * 0.6)];
-    const ev = evaluate(stocks, cutoff, 4);
-    const table = emptyTable();
-    for (const st of stocks) for (const s of st.s) addSample(table, s);
-    const body: ForecastModel = { table, eval: ev, at: today() };
-    await save("forecast1", body, "rules");
+    const tableOf = (list: FcStock[]) => {
+      const t = emptyTable();
+      for (const st of list) for (const s of st.s) addSample(t, s);
+      return t;
+    };
+    const v2 = withV2(stocks);
+    const body: ForecastModel = {
+      table: tableOf(stocks), eval: evaluate(stocks, cutoff, 4),
+      v2: { table: tableOf(v2.stocks), eval: evaluate(v2.stocks, cutoff, 4), ctx: v2.ctx },
+      at: today(),
+    };
+    await save("forecast2", body, "rules");
     return body;
   })().finally(() => { fcRunning = null; });
   return fcRunning;
@@ -205,17 +214,26 @@ async function allCandlesOf(ticker: string): Promise<Candle[]> {
 }
 
 // 화면에 보낼 예보: 함수 대신 숫자로 풀어서 보내요. 손절은 지금 들고 있으면 가장 최근 매수일지의 손절값으로 계산해요.
+// 2차가 통과하면 2차로, 아니면 1차가 통과하면 1차로, 둘 다 아니면 '평소'(흔들림만)로 보여 줘요.
+type Grade = { pass: boolean; skill: [number, number]; n: number; up: Eval["up"] };
 export type ForecastView = {
   k: number; model: number[]; base: number[]; up: number; baseUp: number; n: number;
-  feat: string[]; cloud: { lo: number; hi: number; p: number }[];
+  use: "v2" | "v1" | "base"; feat: string[]; cloud: { lo: number; hi: number; p: number }[];
   stop: { price: number; pct: number; p: number; base: number } | null;
-  grade: { pass: boolean; skill: [number, number]; n: number; up: Eval["up"]; at: string };
+  grade: { v1: Grade; v2: Grade; at: string };
 };
+const gradeOf = (e: Eval): Grade => ({
+  pass: passes(e), skill: [skill(e.halves[0], "model", "vol"), skill(e.halves[1], "model", "vol")], n: e.halves[0].n + e.halves[1].n, up: e.up,
+});
 export async function forecastFor(ticker: string): Promise<ForecastView | null> {
   const m = await forecastModel();
   if (!m) return null;
   const bars = await candlesOf(ticker);
-  const f = forecast(bars, m.table);
+  const g1 = gradeOf(m.eval), g2 = gradeOf(m.v2.eval);
+  const use = g2.pass ? "v2" : g1.pass ? "v1" : "base";
+  const mk = marketOfTicker(ticker);
+  const keyOf = (x: Raw) => keyV2(x, m.v2.ctx.cuts[mk], m.v2.ctx.mkt[mk]);
+  const f = use === "v2" ? forecast(bars, m.v2.table, true, keyOf) : forecast(bars, m.table, use === "v1");
   if (!f) return null;
   const [st] = await query<{ stop: string }>(
     `SELECT b.stop_price AS stop FROM buy_entries b JOIN positions p ON p.id = b.position_id
@@ -224,11 +242,14 @@ export async function forecastFor(ticker: string): Promise<ForecastView | null> 
   const cur = bars[bars.length - 1].close;
   const stopPrice = st ? Number(st.stop) : null;
   const stopPct = stopPrice && stopPrice < cur ? (stopPrice / cur - 1) * 100 : null;
+  const i = bars.length - 1;
+  const v2key = (() => { const s = featAt(bars, i); return s ? keyOf(rawAt(bars, i, s.scale)) : null; })();
   return {
-    k: f.k, model: f.model, base: f.base, up: f.up, baseUp: f.baseUp, n: f.n,
-    feat: [FEAT_LABEL.trend[f.feat.trend], FEAT_LABEL.zone[f.feat.zone], FEAT_LABEL.vol[f.feat.vol], FEAT_LABEL.candle[f.feat.candle]],
+    k: f.k, model: f.model, base: f.base, up: f.up, baseUp: f.baseUp, n: f.n, use,
+    feat: use === "v1" ? [FEAT_LABEL.trend[f.feat.trend], FEAT_LABEL.zone[f.feat.zone], FEAT_LABEL.vol[f.feat.vol], FEAT_LABEL.candle[f.feat.candle]]
+      : v2key ? labelsV2(v2key) : [],
     cloud: f.cloud,
     stop: stopPct === null ? null : { price: stopPrice!, pct: stopPct, p: f.stop(stopPct), base: f.baseStop(stopPct) },
-    grade: { pass: passes(m.eval), skill: [skill(m.eval.halves[0], "model", "vol"), skill(m.eval.halves[1], "model", "vol")], n: m.eval.halves[0].n + m.eval.halves[1].n, up: m.eval.up, at: m.at },
+    grade: { v1: g1, v2: g2, at: m.at },
   };
 }
