@@ -11,8 +11,16 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
   const prices = [`${fmt(current * (1 + f.k / 100))} 위`, `${fmt(current)} ~ ${fmt(current * (1 + f.k / 100))}`,
     `${fmt(current * (1 - f.k / 100))} ~ ${fmt(current)}`, `${fmt(current * (1 - f.k / 100))} 아래`];
   const gap = Math.round((f.up - f.baseUp) * 100);
-  const good = f.grade.pass;
-  const cal = f.grade.up.filter((b) => b.n >= 300 && (b.lo >= 0.55 || b.hi <= 0.45));
+  const good = f.use !== "base";
+  const g = f.use === "v1" ? f.grade.v1 : f.grade.v2;
+  const cal = g.up.filter((b) => b.n >= 300 && (b.lo >= 0.55 || b.hi <= 0.45));
+  const what = { v1: "차트 상황(흐름·위치·흔들림·캔들)", v2: "1년 성적·지난 1주·시장 흐름·큰 사건 날" };
+  const line = (k: "v1" | "v2") => {
+    const x = f.grade[k];
+    return x.pass
+      ? `${what[k]}: 통과, 평소보다 ${Math.min(...x.skill).toFixed(1)}~${Math.max(...x.skill).toFixed(1)}% 덜 틀림`
+      : `${what[k]}: 평소보다 낫지 않음(${x.skill.map((v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`).join(", ")})`;
+  };
   return (
     <div className="fc panel">
       <div className="fc-head">
@@ -40,11 +48,10 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
       )}
       <p className="muted fc-why">{good
         ? <>지금 상황: {f.feat.join(" · ")}. 과거 모든 종목에서 이런 날이 {f.n.toLocaleString("ko-KR")}번 있었어요. 세로 금은 상황을 안 보고 흔들림 크기만 본 &apos;평소&apos;예요.</>
-        : <>이 숫자는 &apos;평소&apos; 예보예요. 차트 모양은 빼고, 이 종목의 요즘 흔들림 크기만으로 모든 종목의 과거 20일 움직임을 맞춰 계산했어요. 지금 상황: {f.feat.join(" · ")}.</>}</p>
+        : <>이 숫자는 &apos;평소&apos; 예보예요. 다른 재료는 빼고, 이 종목의 요즘 흔들림 크기만으로 모든 종목의 과거 20일 움직임을 맞춰 계산했어요.{f.feat.length > 0 && ` 참고로 지금: ${f.feat.join(" · ")}.`}</>}</p>
       <p className={`fc-grade ${good ? "ok" : "muted"}`}>
-        {good
-          ? `과거 채점 통과: 상황을 본 예보가 평소보다 ${Math.min(...f.grade.skill).toFixed(1)}~${Math.max(...f.grade.skill).toFixed(1)}% 덜 틀렸어요(${f.grade.n.toLocaleString("ko-KR")}번 시험).`
-          : `과거 채점: 차트 상황(흐름·위치·캔들)을 넣은 예보는 평소보다 낫지 않아서 뺐어요(${f.grade.n.toLocaleString("ko-KR")}번 시험).`}
+        과거 채점({g.n.toLocaleString("ko-KR")}번 시험) · {line("v2")} · {line("v1")}.
+        {good ? (f.use === "v2" ? " 그래서 2차 재료로 보여 줘요." : " 그래서 차트 상황으로 보여 줘요.") : " 그래서 둘 다 빼고 평소 숫자로 보여 줘요."}
         {good && cal.length > 0 && ` 확률이 맞는지: ${cal.map((b) => `'${Math.round((b.said / b.n) * 100)}%'라고 한 날 실제 ${Math.round((b.real / b.n) * 100)}%`).join(", ")}.`}
       </p>
     </div>

@@ -77,8 +77,35 @@ export function featAt(bars: Candle[], i: number): { f: Feat; scale: number } | 
   return { f: { trend, zone, vol, candle: candleOf(bars[i - 1], bars[i]) }, scale: sRecent * Math.sqrt(H) };
 }
 
+// 2차 재료
+// - mom: 12개월 모멘텀(1년 전 ~ 한 달 전 수익률, 최근 한 달은 빼요)
+// - rev: 지난 1주(5일) 수익률(짧은 반전)
+// - ev: 최근 20일 안에 '큰 사건 날'(하루 움직임이 요즘 하루 흔들림의 3배 넘고 거래량이 평소 2배 넘음)이 있었으면 그 방향. 실적 발표 같은 날을 대신 잡아요.
+export function rawAt(bars: Candle[], i: number, scale: number): Raw {
+  const c = bars[i].close;
+  const mom = i >= LONG_N ? bars[i - 20].close / bars[i - LONG_N + 1].close - 1 : 0;
+  const rev = c / bars[i - 5].close - 1;
+  const sd1 = scale / Math.sqrt(H);
+  let ev: Raw["ev"] = 0;
+  for (let k = i; k > i - 20 && k > 20; k--) {
+    const r = Math.log(bars[k].close / bars[k - 1].close);
+    if (Math.abs(r) < 3 * sd1) continue;
+    const v = bars[k].volume;
+    if (v !== null) {
+      let sum = 0, n = 0;
+      for (let j = k - 20; j < k; j++) { const u = bars[j].volume; if (u !== null) { sum += u; n++; } }
+      if (n && v < 2 * (sum / n)) continue;
+    }
+    ev = r > 0 ? 1 : -1;
+    break;
+  }
+  return { mom, rev, ev };
+}
+
 // 학습 재료: 날마다 상황, 20일 뒤 z, 20일 동안 가장 깊이 내려간 z
-export type Sample = { day: string; key: string; z: number; zMin: number; scale: number; i: number };
+// x: 2차 재료(연구에서 효과가 보고된 것)의 날값. 칸은 종목들을 같은 날끼리 견줘서 나중에 정해요(forecast2.ts).
+export type Raw = { mom: number; rev: number; ev: -1 | 0 | 1 };
+export type Sample = { day: string; key: string; z: number; zMin: number; scale: number; i: number; x: Raw };
 export function samples(bars: Candle[], step = 1): Sample[] {
   const out: Sample[] = [];
   for (let i = LONG_N; i + H < bars.length; i += step) {
@@ -87,7 +114,7 @@ export function samples(bars: Candle[], step = 1): Sample[] {
     const c = bars[i].close;
     let low = Infinity;
     for (let k = i + 1; k <= i + H; k++) low = Math.min(low, bars[k].low);
-    out.push({ day: bars[i].day, key: cellKey(s.f), z: Math.log(bars[i + H].close / c) / s.scale, zMin: Math.log(Math.min(low, c) / c) / s.scale, scale: s.scale, i });
+    out.push({ day: bars[i].day, key: cellKey(s.f), z: Math.log(bars[i + H].close / c) / s.scale, zMin: Math.log(Math.min(low, c) / c) / s.scale, scale: s.scale, i, x: rawAt(bars, i, s.scale) });
   }
   return out;
 }
@@ -269,14 +296,14 @@ export type Forecast = {
   cloud: { lo: number; hi: number; p: number }[]; // 가격 사다리용: % 구간마다 20일 뒤 있을 확률
 };
 // situational=false면 상황을 빼고 흔들림만 본 '평소' 예보를 그대로 내요(과거 채점에서 상황이 쓸모없을 때).
-export function forecast(bars: Candle[], t: Table, situational = true): Forecast | null {
+export function forecast(bars: Candle[], t: Table, situational = true, keyOf?: (x: Raw) => string): Forecast | null {
   const i = bars.length - 1;
   const s = featAt(bars, i);
   const closes = bars.map((b) => b.close);
   const own = ownReturns(closes, i);
   if (!s || own.length < MIN_OWN - H || !t.all.n) return null;
   const k = edgeOf(typicalMove(own));
-  const key = cellKey(s.f);
+  const key = keyOf ? keyOf(rawAt(bars, i, s.scale)) : cellKey(s.f);
   const p = situational ? cellDist(t, key) : allDist(t);
   const pMin = situational ? cellDist(t, key, "zMin") : allDist(t, "zMin");
   const model = modelBins(p, s.scale, k);
