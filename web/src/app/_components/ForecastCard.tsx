@@ -23,27 +23,29 @@ export function ForecastCard({ f, fmt, current }: { f: ForecastView; fmt: (v: nu
         {f.model.map((p, j) => (
           <div key={j} className={`fc-row ${j < 2 ? "up" : "down"}`}>
             <span className="fc-label">{labels[j]}<small className="muted">{prices[j]}</small></span>
-            <span className="fc-track"><i style={{ width: `${Math.min(100, p * 100)}%` }} /><em style={{ left: `${Math.min(100, f.base[j] * 100)}%` }} title="평소" /></span>
+            <span className="fc-track"><i style={{ width: `${Math.min(100, p * 100)}%` }} />{good && <em style={{ left: `${Math.min(100, f.base[j] * 100)}%` }} title="평소" />}</span>
             <b className="fc-p">{pc(p)}</b>
-            <span className="fc-base muted">평소 {pc(f.base[j])}</span>
+            {good && <span className="fc-base muted">평소 {pc(f.base[j])}</span>}
           </div>
         ))}
       </div>
       <p className="fc-sum">
-        오를 확률 <b>{pc(f.up)}</b> <span className="muted">(평소 {pc(f.baseUp)}{gap !== 0 ? `, ${gap > 0 ? "+" : ""}${gap}%p` : ", 같음"})</span>
+        오를 확률 <b>{pc(f.up)}</b>{good && <span className="muted"> (평소 {pc(f.baseUp)}{gap !== 0 ? `, ${gap > 0 ? "+" : ""}${gap}%p` : ", 같음"})</span>}
       </p>
       {f.stop && (
         <p className="fc-stop">
           손절 {fmt(f.stop.price)}<span className="muted"> ({sg(f.stop.pct)})</span>에 20일 안에 걸릴 확률 <b className={f.stop.p >= 0.4 ? "warn" : ""}>{pc(f.stop.p)}</b>
-          <span className="muted"> (평소 {pc(f.stop.base)})</span>
+          {good && <span className="muted"> (평소 {pc(f.stop.base)})</span>}
         </p>
       )}
-      <p className="muted fc-why">지금 상황: {f.feat.join(" · ")} — 과거 모든 종목에서 이런 날이 {f.n.toLocaleString("ko-KR")}번 있었어요. 세로 금은 상황을 안 보고 흔들림 크기만 본 &apos;평소&apos;예요.</p>
+      <p className="muted fc-why">{good
+        ? <>지금 상황: {f.feat.join(" · ")}. 과거 모든 종목에서 이런 날이 {f.n.toLocaleString("ko-KR")}번 있었어요. 세로 금은 상황을 안 보고 흔들림 크기만 본 &apos;평소&apos;예요.</>
+        : <>이 숫자는 &apos;평소&apos; 예보예요. 차트 모양은 빼고, 이 종목의 요즘 흔들림 크기만으로 모든 종목의 과거 20일 움직임을 맞춰 계산했어요. 지금 상황: {f.feat.join(" · ")}.</>}</p>
       <p className={`fc-grade ${good ? "ok" : "muted"}`}>
         {good
           ? `과거 채점 통과: 상황을 본 예보가 평소보다 ${Math.min(...f.grade.skill).toFixed(1)}~${Math.max(...f.grade.skill).toFixed(1)}% 덜 틀렸어요(${f.grade.n.toLocaleString("ko-KR")}번 시험).`
-          : `과거 채점: 상황을 봐도 평소와 차이가 없었어요(${f.grade.n.toLocaleString("ko-KR")}번 시험). 지금은 '평소' 숫자로 보세요.`}
-        {cal.length > 0 && ` 확률이 맞는지: ${cal.map((b) => `'${Math.round((b.said / b.n) * 100)}%'라고 한 날 실제 ${Math.round((b.real / b.n) * 100)}%`).join(", ")}.`}
+          : `과거 채점: 차트 상황(흐름·위치·캔들)을 넣은 예보는 평소보다 낫지 않아서 뺐어요(${f.grade.n.toLocaleString("ko-KR")}번 시험).`}
+        {good && cal.length > 0 && ` 확률이 맞는지: ${cal.map((b) => `'${Math.round((b.said / b.n) * 100)}%'라고 한 날 실제 ${Math.round((b.real / b.n) * 100)}%`).join(", ")}.`}
       </p>
     </div>
   );

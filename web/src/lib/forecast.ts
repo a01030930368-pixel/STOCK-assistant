@@ -268,7 +268,8 @@ export type Forecast = {
   baseStop: (pct: number) => number;
   cloud: { lo: number; hi: number; p: number }[]; // 가격 사다리용: % 구간마다 20일 뒤 있을 확률
 };
-export function forecast(bars: Candle[], t: Table): Forecast | null {
+// situational=false면 상황을 빼고 흔들림만 본 '평소' 예보를 그대로 내요(과거 채점에서 상황이 쓸모없을 때).
+export function forecast(bars: Candle[], t: Table, situational = true): Forecast | null {
   const i = bars.length - 1;
   const s = featAt(bars, i);
   const closes = bars.map((b) => b.close);
@@ -276,8 +277,8 @@ export function forecast(bars: Candle[], t: Table): Forecast | null {
   if (!s || own.length < MIN_OWN - H || !t.all.n) return null;
   const k = edgeOf(typicalMove(own));
   const key = cellKey(s.f);
-  const p = cellDist(t, key);
-  const pMin = cellDist(t, key, "zMin");
+  const p = situational ? cellDist(t, key) : allDist(t);
+  const pMin = situational ? cellDist(t, key, "zMin") : allDist(t, "zMin");
   const model = modelBins(p, s.scale, k);
   const base = modelBins(allDist(t), s.scale, k); // 평소: 상황은 안 보고 지금 흔들림 크기만 본 예보
   const step = k / 2;

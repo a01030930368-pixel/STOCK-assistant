@@ -215,7 +215,8 @@ export async function forecastFor(ticker: string): Promise<ForecastView | null> 
   const m = await forecastModel();
   if (!m) return null;
   const bars = await candlesOf(ticker);
-  const f = forecast(bars, m.table);
+  const pass = passes(m.eval);
+  const f = forecast(bars, m.table, pass); // 불합격이면 상황을 빼고 '평소'로 보여 줘요
   if (!f) return null;
   const [st] = await query<{ stop: string }>(
     `SELECT b.stop_price AS stop FROM buy_entries b JOIN positions p ON p.id = b.position_id
@@ -229,6 +230,6 @@ export async function forecastFor(ticker: string): Promise<ForecastView | null> 
     feat: [FEAT_LABEL.trend[f.feat.trend], FEAT_LABEL.zone[f.feat.zone], FEAT_LABEL.vol[f.feat.vol], FEAT_LABEL.candle[f.feat.candle]],
     cloud: f.cloud,
     stop: stopPct === null ? null : { price: stopPrice!, pct: stopPct, p: f.stop(stopPct), base: f.baseStop(stopPct) },
-    grade: { pass: passes(m.eval), skill: [skill(m.eval.halves[0], "model", "vol"), skill(m.eval.halves[1], "model", "vol")], n: m.eval.halves[0].n + m.eval.halves[1].n, up: m.eval.up, at: m.at },
+    grade: { pass, skill: [skill(m.eval.halves[0], "model", "vol"), skill(m.eval.halves[1], "model", "vol")], n: m.eval.halves[0].n + m.eval.halves[1].n, up: m.eval.up, at: m.at },
   };
 }
