@@ -942,8 +942,8 @@ export default function ChartMemo({ ticker, name, market, candles, minutes, memo
               </div>
             )}
             {!practice && <div className="segment small modes" role="tablist" aria-label="차트 종류">
-              {([["price", "가격"], ["per", "PER 밴드"], ["pbr", "PBR 밴드"], ["ai", "✨ AI 분석"]] as const).map(([k, label]) => (
-                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => { setMode(k); setMenu(null); setTool("none"); }}>{label}</button>
+              {([["price", "가격", "가격"], ["per", "PER", "PER 밴드"], ["pbr", "PBR", "PBR 밴드"], ["ai", "✨ AI 분석", "AI 분석"]] as const).map(([k, label, full]) => (
+                <button key={k} type="button" role="tab" title={full} aria-selected={mode === k} onClick={() => { setMode(k); setMenu(null); setTool("none"); }}>{label}</button>
               ))}
             </div>}
             {mode === "price" && (

@@ -246,7 +246,7 @@ export default async function StockPage({ params, searchParams }: { params: Prom
       )}
 
       <h2>최근 실적</h2>
-      {report && <EarningsReport report={report} />}
+      {report && <EarningsReport report={report} statements={statements} />}
       {!report && earnings.length === 0 && <p className="muted">아직 없습니다. {stock.market === "KR" ? "DART_API_KEY" : "FINNHUB_API_KEY"}를 넣으면 워커가 가져옵니다.</p>}
       {earnings.length > 0 && report && <h3 className="er-past">지난 실적 기록</h3>}
       {earnings.map((e) => (
