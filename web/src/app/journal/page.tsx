@@ -65,6 +65,7 @@ export default async function JournalPage() {
       </section>
       <Principles editable />
       <p><Link href="/journal/buy">+ 매수 기록하기</Link></p>
+      <div className="duo">
       {(["open", "closed"] as const).map((status) => (
         <section key={status}>
           <h2>{status === "open" ? "보유 중" : "청산"}</h2>
@@ -84,6 +85,7 @@ export default async function JournalPage() {
           </div>
         </section>
       ))}
+      </div>
     </>
   );
 }

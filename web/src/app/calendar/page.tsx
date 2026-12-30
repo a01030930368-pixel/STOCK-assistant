@@ -74,6 +74,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         ))}
       </div>
 
+      <div className="duo">
       <div className="panel flush" style={{ marginTop: 16 }}>
         <div className="panel-title">예상 배당 <span className="muted">최근 1년 배당 기준 · 세전</span></div>
         {payers.length === 0 ? (
@@ -112,6 +113,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           <ul className="feed">{events.map((e) => <EventLine key={e.day + e.kind + e.market + e.title} e={e} />)}</ul>
         )}
         <div className="muted" style={{ marginTop: 12, fontSize: "0.8rem" }}>국내 종목 실적 발표일은 미리 공개되는 무료 자료가 없어서, 공시가 나오면 포트폴리오의 "확인할 것"에 표시됩니다. 미국 경제지표 발표일은 FRED 키가 있을 때 나옵니다. 배당락일은 발표된 날이 없으면 지난 배당 간격으로 짐작한 "예상"이에요.</div>
+      </div>
       </div>
     </>
   );
