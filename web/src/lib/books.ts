@@ -283,6 +283,15 @@ export function clampNoteDay(day: string, b: Book, books: Book[], today: string)
   return out;
 }
 
+// 메모를 적은 날의 값과 그때 내 수익률(그날까지 산 평단 대비). 다 팔아 둔 때면 수익률은 없어요.
+export function noteAt(b: Book, day: string, price: number | null): { price: number; pct: number | null } | null {
+  if (price === null || !(price > 0)) return null;
+  const before = b.pages.filter((p) => p.day <= day);
+  const last = before[before.length - 1];
+  const avg = last && last.held > 0 ? last.avgCost : null;
+  return { price, pct: avg ? (price / avg - 1) * 100 : null };
+}
+
 // 매매와 메모를 날짜순으로 섞어요. 같은 날이면 매매 다음에 메모, 메모끼리는 먼저 쓴 것부터.
 export type TimelineItem = { kind: "trade"; day: string; page: Page } | { kind: "note"; day: string; note: BookNote };
 export function timeline(pages: Page[], notes: BookNote[]): TimelineItem[] {

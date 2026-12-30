@@ -2006,3 +2006,4 @@ details.fc-check summary { color: var(--fg); }
   .fills .list > .list-item:nth-child(2) { border-top: 0; }
   .fills .list > .list-item:nth-child(odd) { border-right: 1px solid var(--line-2); }
 }
+.tl-note-at { font-size: 0.82rem; color: var(--muted); }

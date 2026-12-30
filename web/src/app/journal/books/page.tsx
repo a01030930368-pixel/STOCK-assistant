@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { deleteBookNote, saveBookNote, saveReview } from "@/app/actions";
-import { BOOK_SORTS, findBook, isBookSort, noteRange, notesOf, onShelf, shortDay, sortBooks, timeline, type Book, type BookNote, type Page, type Shelf } from "@/lib/books";
-import { buyPlans, loadBookNotes, loadBooks, loadBookSort, loadEdits, loadReviews, saveBookSort, type Review } from "@/lib/booksData";
+import { BOOK_SORTS, findBook, isBookSort, noteAt, noteRange, notesOf, onShelf, shortDay, sortBooks, timeline, type Book, type BookNote, type Page, type Shelf } from "@/lib/books";
+import { buyPlans, loadBookNotes, loadBooks, loadNotePrices, loadBookSort, loadEdits, loadReviews, saveBookSort, type Review } from "@/lib/booksData";
 import { signClass, today, usd, won } from "@/lib/format";
 import { waterPages } from "@/lib/losses";
 import JournalTabs from "../JournalTabs";
@@ -94,6 +94,7 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
   const entryHref = (p: Page) => `/journal/books/entry?${new URLSearchParams({ b: b.key, e: p.id })}`;
   const first = b.pages.find((p) => p.side === "buy");
   const water = waterPages(b);
+  const prices = await loadNotePrices(notes, day);
   return (
     <div className="panel book-page">
       <p className="phone-only"><Link href={back}>← 책장으로</Link></p>
@@ -122,7 +123,7 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
           if (it.kind === "note") {
             return it.note.id === editNote
               ? <NoteForm key={`n${it.note.id}`} b={b} books={books} day={day} note={it.note} />
-              : <NoteItem key={`n${it.note.id}`} b={b} day={day} note={it.note} />;
+              : <NoteItem key={`n${it.note.id}`} b={b} day={day} note={it.note} at={noteAt(b, it.note.day, prices.get(it.note.id) ?? null)} />;
           }
           const p = it.page;
           return (
@@ -152,13 +153,18 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
 }
 
 // 타임라인 사이에 끼는 내 메모 한 장. 고치기를 누르면 그 자리에서 고쳐요.
-function NoteItem({ b, day, note }: { b: Book; day: string; note: BookNote }) {
+function NoteItem({ b, day, note, at }: { b: Book; day: string; note: BookNote; at: { price: number; pct: number | null } | null }) {
   return (
     <div id={`note-${note.id}`} className="tl-item tl-note">
       <span className="tl-dot note" />
       <span className="tl-row">
         <b>{shortDay(note.day, day)}</b>
         <span className="gold">메모</span>
+        {at && (
+          <span className="tl-note-at" title={note.day === day ? "지금 값" : "그날 종가"}>
+            {money(b, at.price)}{at.pct !== null && <> · 수익률 <b className={signClass(at.pct)}>{at.pct >= 0 ? "+" : ""}{at.pct.toFixed(1)}%</b></>}
+          </span>
+        )}
         <Link className="tl-note-edit" href={`/journal/books?${new URLSearchParams({ b: b.key, note: String(note.id) })}#note-${note.id}`}>고치기</Link>
       </span>
       <span className="tl-memo tl-note-body">{note.body}</span>
