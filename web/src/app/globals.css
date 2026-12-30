@@ -2006,3 +2006,16 @@ details.fc-check summary { color: var(--fg); }
   .fills .list > .list-item:nth-child(2) { border-top: 0; }
   .fills .list > .list-item:nth-child(odd) { border-right: 1px solid var(--line-2); }
 }
+
+/* PC: 차트 위 버튼(봉 · 기간 · 지표 · 표시 · 종류 · 크게)을 한 줄로 촘촘하게 */
+@media (min-width: 641px) {
+  .chart-tools { gap: 6px; }
+  .chart-tools .segment { padding: 2px; }
+  .chart-tools .segment button, .chart-tools .segment.views button, .chart-tools .segment.modes button, .chart-tools .segment:not(.views) button { padding: 4px 7px; font-size: 0.8rem; min-height: 28px; }
+  .chart-tools .chip-btn { padding: 3px 8px; font-size: 0.8rem; }
+  .chart-menus { gap: 6px; flex-wrap: nowrap; }
+}
+@media (min-width: 1280px) and (max-width: 1500px) {
+  .stock-layout { grid-template-columns: minmax(0, 1fr) 360px; gap: 22px; }
+  .stock-side { padding-left: 20px; }
+}

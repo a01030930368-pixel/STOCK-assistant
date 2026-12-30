@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { change, gaugePos, ITEMS, margin, money, quarterLabel, surprise, title, type Report } from "@/lib/earnings";
+import { change, fillLines, gaugePos, ITEMS, margin, money, quarterLabel, surprise, title, type Report } from "@/lib/earnings";
+import type { StatementRow } from "@/lib/statements";
 
 // 종목 페이지 "실적" 칸: 숫자 표 + AI 해설 + 최근 분기 막대(새 분기는 금색), 미국은 예상 대비도
 function Change({ cur, base }: { cur: number | null; base: number | null | undefined }) {
@@ -26,8 +27,9 @@ function Gauge({ label, actual, estimate, fmt }: { label: string; actual: number
   );
 }
 
-export default function EarningsReport({ report }: { report: Report }) {
-  const { data: d, market } = report;
+export default function EarningsReport({ report, statements }: { report: Report; statements?: StatementRow[] }) {
+  const { market } = report;
+  const d = { ...report.data, lines: fillLines(report.data, report.period, statements) };
   const hasOp = d.history.filter((h) => h.operating_income !== null).length >= 2;
   const [item, setItem] = useState<"revenue" | "operating_income">("revenue");
   const rows = d.history.filter((h) => h[item] !== null);
