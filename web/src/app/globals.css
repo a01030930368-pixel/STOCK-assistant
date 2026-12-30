@@ -1998,6 +1998,7 @@ details.fc-check summary { color: var(--fg); }
   .stock-main, .stock-side, .side-top, .side-rest { display: block; min-width: 0; }
   .stock-side { border-left: 1px solid var(--line-2); padding-left: 24px; }
   .stock-side > div > :first-child { margin-top: 0; }
+  .stock-main > h2:first-child { margin-top: 4px; }
   .stock-side .side-rest { margin-top: 8px; }
   .stock-side .row { flex-wrap: wrap; }
   .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; margin-top: 16px; }
@@ -2006,7 +2007,8 @@ details.fc-check summary { color: var(--fg); }
   .fills .list > .list-item:nth-child(2) { border-top: 0; }
   .fills .list > .list-item:nth-child(odd) { border-right: 1px solid var(--line-2); }
 }
-.tl-note-at { font-size: 0.82rem; color: var(--muted); }
+.tl-note-at { display: inline-flex; align-items: baseline; gap: 6px; font-size: 0.9rem; color: var(--fg); background: var(--macro-soft); border: 1px solid #3d3040; border-radius: 999px; padding: 1px 10px; }
+.tl-note-at em { font-style: normal; font-size: 0.78rem; color: var(--macro); }
 
 /* PC: 차트 위 버튼(봉 · 기간 · 지표 · 표시 · 종류 · 크게)을 한 줄로 촘촘하게 */
 @media (min-width: 641px) {
