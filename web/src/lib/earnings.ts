@@ -1,5 +1,5 @@
 // 종목 페이지 "실적" 칸: 워커가 earnings_reports에 넣은 실적 정리(국내 원, 미국 달러)를 보여 줘요.
-import { money, quarterLabel } from "./statements";
+import { money, quarterLabel, type StatementRow } from "./statements";
 
 export type Line = { cur: number | null; prev: number | null; yoy: number | null };
 export type ReportData = {
@@ -14,6 +14,36 @@ export type ReportData = {
 export type Report = { period: string; reported_on: string; url: string; market: string; data: ReportData; ai: string };
 
 export const ITEMS = [["revenue", "매출액"], ["operating_income", "영업이익"], ["net_income", "순이익"]] as const;
+
+// 비교할 분기: 2026Q3 → 지난 분기 2026Q2, 1년 전 2025Q3
+export function quarterBefore(period: string, n: number): string | null {
+  const m = /^(\d{4})Q([1-4])$/.exec(period);
+  if (!m) return null;
+  const k = Number(m[1]) * 4 + Number(m[2]) - 1 - n;
+  return `${Math.floor(k / 4)}Q${(k % 4) + 1}`;
+}
+
+// 실적 표의 '지난 분기보다'·'1년 전보다'가 비어 있으면(미국은 실적 발표 자료에 없어요)
+// 재무제표 분기 값이나 최근 분기 기록으로 채워요. 이미 있는 값은 그대로 둬요.
+export function fillLines(d: ReportData, period: string, rows: StatementRow[] = []): ReportData["lines"] {
+  const q = new Map(rows.filter((r) => r.kind === "Q").map((r) => [`${r.period}:${r.item}`, r.value]));
+  const hist = new Map(d.history.map((h) => [h.period, h]));
+  const at = (p: string | null, item: (typeof ITEMS)[number][0]): number | null => {
+    if (!p) return null;
+    const v = q.get(`${p}:${item}`);
+    if (v !== undefined) return v;
+    const h = hist.get(p);
+    return h && item !== "net_income" ? h[item] ?? null : null;
+  };
+  const out: ReportData["lines"] = {};
+  for (const [key] of ITEMS) {
+    const l = d.lines[key];
+    const cur = l?.cur ?? at(period, key);
+    if (cur === null) continue;
+    out[key] = { cur, prev: l?.prev ?? at(quarterBefore(period, 1), key), yoy: l?.yoy ?? at(quarterBefore(period, 4), key) };
+  }
+  return out;
+}
 
 // 비교 글과 색: +19% / −5% / 흑자 전환 / 적자 전환 / 적자 지속
 export function change(cur: number | null, base: number | null | undefined): { text: string; tone: "up" | "down" | "" } | null {
