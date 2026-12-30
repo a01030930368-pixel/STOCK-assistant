@@ -245,49 +245,6 @@ export default async function StockPage({ params, searchParams }: { params: Prom
         </>
       )}
 
-      {stock.market === "KR" && (
-        <>
-          <h2>공시</h2>
-          {filings.length === 0 ? (
-            <p className="muted">
-              {process.env.DART_API_KEY ? "아직 없어요. 들고 있거나 관심종목에 넣은 종목이면 워커가 10분마다 DART에서 확인해요. ETF는 공시가 없어요." : "DART_API_KEY를 넣으면 워커가 들고 있는 종목과 관심종목의 공시를 10분마다 확인해요."}
-            </p>
-          ) : (
-            <div className="panel">
-              <div className="muted" style={{ fontSize: "0.8rem" }}>중요한 공시는 텔레그램으로 바로 알려 드려요{process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY ? " (🤖는 AI가 본문을 읽고 정리한 한 줄)" : ""}. 지분·기타 공시는 여기에만 보여요.</div>
-              <ul className="disc">
-                {filings.map((f) => {
-                  const k = kindOf(f.kind);
-                  return (
-                    <li key={f.rcept_no} className={f.important ? "" : "quiet"}>
-                      <div className="when">{f.day.slice(5).replace("-", ".")}{seenSameDay(f) && <><br />{seenTime(f.seen_at)}</>}</div>
-                      <div className="what">
-                        <span className={`badge ${k.tone}`}>{k.label}</span>
-                        <a href={dartUrl(f.rcept_no)} target="_blank" rel="noopener noreferrer">{f.title}</a>
-                        {f.summary ? <div className="why ai-line">🤖 {f.summary}</div> : f.important && k.explain && <div className="why">{k.explain}</div>}
-                      </div>
-                      <a className="muted" href={dartUrl(f.rcept_no)} target="_blank" rel="noopener noreferrer">DART ›</a>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-        </>
-      )}
-
-      <StockNews items={news.map(toItem)} important={pastImportant.length ? pastImportant.map(toItem) : undefined} expert={<ExpertView data={expert?.data ?? null} ai={expert?.ai ?? null} market={stock.market} cur={stock.cur === null ? null : Number(stock.cur)} />} />
-      </div>
-      <aside className="stock-side">
-      <div className="side-top">
-      {water && held && cur !== null && <WaterCheck mode="before" market={stock.market} avg={held.avg} price={cur} stop={stop} s={water} />}
-      {/* 평단 대비는 가격 줄에 있어서 요약 줄에서는 빼요 */}
-      <SummaryLine parts={summary?.filter((p) => !p.text.startsWith("평단 대비"))} />
-      {comment && <div className="panel ai-panel"><AiNote c={comment} title={<span className="label">AI 한마디</span>} /></div>}
-      {stock.position_id && <p><Link href={`/journal/${stock.position_id}`}>매매일지 보기</Link></p>}
-
-      </div>
-      <div className="side-rest">
       <h2>최근 실적</h2>
       {report && <EarningsReport report={report} />}
       {!report && earnings.length === 0 && <p className="muted">아직 없습니다. {stock.market === "KR" ? "DART_API_KEY" : "FINNHUB_API_KEY"}를 넣으면 워커가 가져옵니다.</p>}
@@ -355,6 +312,49 @@ export default async function StockPage({ params, searchParams }: { params: Prom
         </>
       )}
 
+      </div>
+      <aside className="stock-side">
+      <div className="side-top">
+      {water && held && cur !== null && <WaterCheck mode="before" market={stock.market} avg={held.avg} price={cur} stop={stop} s={water} />}
+      {/* 평단 대비는 가격 줄에 있어서 요약 줄에서는 빼요 */}
+      <SummaryLine parts={summary?.filter((p) => !p.text.startsWith("평단 대비"))} />
+      {comment && <div className="panel ai-panel"><AiNote c={comment} title={<span className="label">AI 한마디</span>} /></div>}
+      {stock.position_id && <p><Link href={`/journal/${stock.position_id}`}>매매일지 보기</Link></p>}
+
+      </div>
+      <div className="side-rest">
+      {stock.market === "KR" && (
+        <>
+          <h2>공시</h2>
+          {filings.length === 0 ? (
+            <p className="muted">
+              {process.env.DART_API_KEY ? "아직 없어요. 들고 있거나 관심종목에 넣은 종목이면 워커가 10분마다 DART에서 확인해요. ETF는 공시가 없어요." : "DART_API_KEY를 넣으면 워커가 들고 있는 종목과 관심종목의 공시를 10분마다 확인해요."}
+            </p>
+          ) : (
+            <div className="panel">
+              <div className="muted" style={{ fontSize: "0.8rem" }}>중요한 공시는 텔레그램으로 바로 알려 드려요{process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY ? " (🤖는 AI가 본문을 읽고 정리한 한 줄)" : ""}. 지분·기타 공시는 여기에만 보여요.</div>
+              <ul className="disc">
+                {filings.map((f) => {
+                  const k = kindOf(f.kind);
+                  return (
+                    <li key={f.rcept_no} className={f.important ? "" : "quiet"}>
+                      <div className="when">{f.day.slice(5).replace("-", ".")}{seenSameDay(f) && <><br />{seenTime(f.seen_at)}</>}</div>
+                      <div className="what">
+                        <span className={`badge ${k.tone}`}>{k.label}</span>
+                        <a href={dartUrl(f.rcept_no)} target="_blank" rel="noopener noreferrer">{f.title}</a>
+                        {f.summary ? <div className="why ai-line">🤖 {f.summary}</div> : f.important && k.explain && <div className="why">{k.explain}</div>}
+                      </div>
+                      <a className="muted" href={dartUrl(f.rcept_no)} target="_blank" rel="noopener noreferrer">DART ›</a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      <StockNews items={news.map(toItem)} important={pastImportant.length ? pastImportant.map(toItem) : undefined} expert={<ExpertView data={expert?.data ?? null} ai={expert?.ai ?? null} market={stock.market} cur={stock.cur === null ? null : Number(stock.cur)} />} />
       <h2>업종 비교 기업</h2>
       <p className="muted">같은 업종 회사를 몇 곳 넣으면, 그 회사들의 영업이익률 중앙값과 비교해 보여 줍니다. 재무는 다음 수집 때(최대 12시간) 채워집니다.</p>
       {peers.map((p) => {
