@@ -118,6 +118,21 @@ export async function loadBookNotes(): Promise<BookNote[]> {
   ).catch(() => []);
 }
 
+// 메모마다 그날 값: 오늘 메모는 지금 값, 지난 메모는 그날(없으면 그 전 거래일) 종가
+export async function loadNotePrices(notes: BookNote[], today: string): Promise<Map<number, number>> {
+  if (!notes.length) return new Map();
+  const rows = await query<{ id: number; price: string | null }>(
+    `SELECT n.id,
+       CASE WHEN n.day >= $2::date THEN COALESCE((SELECT cur_price FROM holdings h WHERE h.ticker = n.ticker LIMIT 1),
+                                                (SELECT price FROM watch_quotes w WHERE w.ticker = n.ticker),
+                                                (SELECT close FROM price_history p WHERE p.ticker = n.ticker ORDER BY day DESC LIMIT 1))
+            ELSE (SELECT close FROM price_history p WHERE p.ticker = n.ticker AND p.day <= n.day ORDER BY day DESC LIMIT 1) END AS price
+     FROM book_notes n WHERE n.id = ANY($1::int[])`,
+    [notes.map((n) => n.id), today],
+  ).catch(() => []);
+  return new Map(rows.filter((r) => r.price !== null).map((r) => [r.id, Number(r.price)]));
+}
+
 // 책장 정렬: 한 번 고르면 다시 고를 때까지 그대로(폰·PC 같이)
 export async function loadBookSort(): Promise<BookSort> {
   const [row] = await query<{ value: unknown }>("SELECT value FROM app_settings WHERE key = 'books_sort'").catch(() => []);

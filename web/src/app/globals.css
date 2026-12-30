@@ -2006,6 +2006,7 @@ details.fc-check summary { color: var(--fg); }
   .fills .list > .list-item:nth-child(2) { border-top: 0; }
   .fills .list > .list-item:nth-child(odd) { border-right: 1px solid var(--line-2); }
 }
+.tl-note-at { font-size: 0.82rem; color: var(--muted); }
 
 /* PC: 차트 위 버튼(봉 · 기간 · 지표 · 표시 · 종류 · 크게)을 한 줄로 촘촘하게 */
 @media (min-width: 641px) {

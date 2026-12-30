@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachEntries, clampNoteDay, noteRange, notesOf, validDay, sortBooks, timeline, type BookNote, type Book, buildBooks, findBook, onShelf, shortDay, type BookEvent, type EntryRow, type FillRow, type Holding } from "./books";
+import { attachEntries, noteAt, clampNoteDay, noteRange, notesOf, validDay, sortBooks, timeline, type BookNote, type Book, buildBooks, findBook, onShelf, shortDay, type BookEvent, type EntryRow, type FillRow, type Holding } from "./books";
 
 let n = 0;
 const ev = (day: string, side: "buy" | "sell", quantity: number, price: number, over: Partial<BookEvent> = {}): BookEvent => ({
@@ -195,5 +195,22 @@ describe("book notes", () => {
     const [done] = books;
     const items = timeline(done.pages, notesOf(done, notes, books));
     expect(items.map((x) => (x.kind === "note" ? `n${x.note.id}` : x.page.label))).toEqual(["첫 매수", "n1", "전량 매도", "n5", "n2"]);
+  });
+});
+
+describe("noteAt", () => {
+  const b = { pages: [
+    { day: "2026-11-01", held: 10, avgCost: 100 },
+    { day: "2026-11-10", held: 20, avgCost: 90 },
+    { day: "2026-12-01", held: 0, avgCost: 90 },
+  ] } as unknown as Book;
+  it("uses the average cost as of the note day", () => {
+    expect(noteAt(b, "2026-11-05", 110)).toEqual({ price: 110, pct: expect.closeTo(10, 6) });
+    expect(noteAt(b, "2026-11-15", 99)?.pct).toBeCloseTo(10, 6);
+  });
+  it("shows only the price when nothing is held or no price", () => {
+    expect(noteAt(b, "2026-12-05", 80)).toEqual({ price: 80, pct: null });
+    expect(noteAt(b, "2026-10-01", 80)).toEqual({ price: 80, pct: null });
+    expect(noteAt(b, "2026-11-05", null)).toBeNull();
   });
 });
