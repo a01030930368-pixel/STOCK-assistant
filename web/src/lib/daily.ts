@@ -88,3 +88,24 @@ export function shortWon(v: number): string {
   if (a >= 1e4) return `${sign}${(a / 1e4).toLocaleString("ko-KR", { maximumFractionDigits: a >= 1e6 ? 0 : 1 })}만`;
   return `${sign}${Math.round(a).toLocaleString("ko-KR")}`;
 }
+
+export type YearSummary = {
+  change: number | null; pct: number | null; from: string | null;
+  months: { month: string; pct: number | null; change: number | null }[];
+};
+
+// 한 해 변화: 달마다 변화를 더하고, 수익률은 달마다 수익률을 이어 곱해요(중간에 넣고 뺀 돈이 수익률을 흔들지 않게).
+// from: 그해 첫 기록이 1월 1일보다 늦으면 그날(그 전은 모름).
+export function yearSummary(rows: AssetRow[], changes: Map<string, DayChange>, year: string, flows?: Flows): YearSummary {
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${pad(i + 1)}`).map((month) => {
+    const s = monthSummary(rows, changes, month, flows);
+    return { month, pct: s.pct, change: s.change };
+  });
+  const had = months.filter((m) => m.change !== null);
+  if (!had.length) return { change: null, pct: null, from: null, months };
+  const change = had.reduce((a, m) => a + m.change!, 0);
+  const growth = had.reduce((a, m) => a * (1 + (m.pct ?? 0) / 100), 1);
+  const before = rows.some((r) => r.day < `${year}-01-01`);
+  const first = [...rows].map((r) => r.day).filter((d) => d.startsWith(year)).sort()[0] ?? null;
+  return { change, pct: Math.round((growth - 1) * 10000) / 100, from: before ? null : first, months };
+}

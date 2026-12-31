@@ -3,7 +3,7 @@ import { query } from "@/lib/db";
 import { today } from "@/lib/format";
 import { usdKrw } from "@/lib/fx";
 import { loadBooks } from "@/lib/booksData";
-import { cellColor, dailyChanges, monthCells, monthOf, monthSummary, shiftMonth, shortWon, validDay, validMonth, type AssetRow } from "@/lib/daily";
+import { cellColor, dailyChanges, monthCells, monthOf, monthSummary, shiftMonth, shortWon, validDay, validMonth, yearSummary, type AssetRow } from "@/lib/daily";
 import { realized as isaRealized } from "@/lib/isa";
 import PortfolioNav from "@/app/_components/PortfolioNav";
 import { deleteCashFlow } from "@/app/actions";
@@ -67,6 +67,8 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   for (const f of flowRows) flows.set(f.day, (flows.get(f.day) ?? 0) + Number(f.amount));
   const changes = dailyChanges(rows, flows);
   const sum = monthSummary(rows, changes, month, flows);
+  const year = month.slice(0, 4);
+  const yr = yearSummary(rows, changes, year, flows);
 
   // 판 것 손익(원화). 총자산 기록이 없는 옛날 날짜에도 보여 줘요. 달러는 지금 환율로 바꿔요.
   const rate = await usdKrw();
@@ -85,6 +87,9 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
   const isa = isaRealized(isaFills.map((f) => ({ ...f, quantity: Number(f.quantity), price: Number(f.price), fee: f.fee === null ? null : Number(f.fee) })));
   for (const [d, v] of isa.byDay) realized.set(d, (realized.get(d) ?? 0) + v);
 
+  // 그해 판 것 손익 합계(국내·미국·ISA, 원화)
+  let yearRealized = 0;
+  for (const [d, v] of realized) if (d.startsWith(year)) yearRealized += v;
   const cells = monthCells(month);
   // 판 날 표시(국내·미국·ISA 체결 기록)
   const sellDays = new Set((await safe<{ day: string }>(
@@ -158,6 +163,23 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
               <span className="muted">코스피 <b className={cls(mMonth.kospi)}>{sp(mMonth.kospi)}</b></span>
               <span className="muted">나스닥 <b className={cls(mMonth.nasdaq)}>{sp(mMonth.nasdaq)}</b></span>
               {mMonth.days > 0 && <span className="muted">시장 이긴 날 <b>{mMonth.wins}</b> / {mMonth.days}일 <span className="cal7-star-k">★</span></span>}
+            </div>
+          )}
+          {(yr.change !== null || yearRealized !== 0) && (
+            <div className="year-sum">
+              <span className="year-sum-head">
+                <b>{year}년 전체</b>
+                {yr.change !== null && <span className={`daily-sum ${cls(yr.change)}`}>{sp(yr.pct)} ({shortWon(yr.change)}원)</span>}
+                {yr.from && <span className="muted">{Number(yr.from.slice(5, 7))}월 {Number(yr.from.slice(8))}일 기록부터</span>}
+                {yearRealized !== 0 && <span className="muted">판 것 손익 <b className={cls(yearRealized)}>{shortWon(yearRealized)}원</b></span>}
+              </span>
+              <span className="year-months">
+                {yr.months.filter((m) => m.pct !== null).map((m) => (
+                  <Link key={m.month} href={`/daily?m=${m.month}`} className={`year-m${m.month === month ? " on" : ""}`}>
+                    {Number(m.month.slice(5))}월 <b className={cls(m.pct)}>{sp(m.pct)}</b>
+                  </Link>
+                ))}
+              </span>
             </div>
           )}
           <div className="cal7" role="grid" aria-label={`${month} 수익 달력`}>
