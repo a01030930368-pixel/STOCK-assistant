@@ -45,11 +45,34 @@ class BriefingJob:
         if not (self.cfg.telegram_bot_token and self.cfg.telegram_chat_id):
             return
         # 하나가 실패해도 나머지 알림은 그대로 보냅니다.
-        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews, self._earnings_prep, self._health):
+        for step in (self._evening, self._earnings_eve, self._reviews, self._weekly, self._morning, self._hotnews, self._revisits, self._earnings_prep, self._health):
             try:
                 step(conn, now)
             except Exception:
                 log.exception("%s 알림 실패", step.__name__)
+
+    def _revisits(self, conn: psycopg.Connection, now: datetime) -> None:
+        """일기장 메모의 '다시 볼 날' 아침에 그 메모를 한 통으로 보내요. 아침 브리핑이 있는 날은 브리핑 뒤에(11시가 넘으면 그냥) 보내요."""
+        day = briefing.revisit_due(now)
+        if day is None:
+            return
+        if briefing.morning_due(now) and not db.notice_sent(conn, f"morning:{day.isoformat()}"):
+            return
+        items, keys = [], []
+        for nid, rday, market, name, nday, body, then, cur in db.revisits_due(conn, day):
+            key = f"revisit:{nid}:{rday.isoformat()}"
+            if key in keys or db.notice_sent(conn, key):
+                continue
+            keys.append(key)
+            if any(r.note_id == nid for r in items):
+                continue
+            items.append(briefing.Revisit(nid, market, name, nday, body,
+                                          float(then) if then is not None else None, float(cur) if cur is not None else None))
+        if not items or not self._send(briefing.revisit_message(items)):
+            return
+        log.info("다시 볼 메모 %d개를 보냈어요", len(items))
+        for key in keys:
+            db.mark_notice(conn, key)
 
     def _health(self, conn: psycopg.Connection, now: datetime) -> None:
         health.send_weekly(conn, now, self._send, lambda k: db.notice_sent(conn, k), lambda k: db.mark_notice(conn, k))

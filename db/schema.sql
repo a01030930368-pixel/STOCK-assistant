@@ -387,7 +387,11 @@ CREATE TABLE book_notes (
   day         DATE NOT NULL,
   body        TEXT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revisit     DATE[] NOT NULL DEFAULT '{}',   -- 다시 볼 날(그날 아침 텔레그램·일정)
+  outcome     TEXT,                           -- 그때 생각 → 실제 결과 한 줄
+  verdict     TEXT,                           -- right 맞음 / half 반반 / wrong 틀림
+  outcome_at  TIMESTAMPTZ
 );
 CREATE INDEX book_notes_stock ON book_notes (market, ticker, day);
 

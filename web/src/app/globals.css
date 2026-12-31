@@ -2037,3 +2037,31 @@ details.fc-check summary { color: var(--fg); }
 .chart-sub .ind-chips { margin: 0; }
 .chart-sub .chart-near { margin: 0 0 0 auto; }
 @media (max-width: 640px) { .chart-sub .chart-near { margin: 0 0 4px; } }
+
+/* 일기장 메모: 다시 볼 날 + 그때 생각 → 실제 결과 */
+.note-body { display: grid; gap: 8px; }
+.revisit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.85rem; }
+.revisit-hint { margin-left: 6px; font-size: 0.78rem; }
+.revisit-chip { font: inherit; font-size: 0.82rem; font-weight: 500; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--sub); border: 1px solid var(--line); cursor: pointer; }
+.revisit-chip.on { background: var(--macro-soft); color: var(--macro); border-color: #3d3040; }
+.revisit-chip:disabled { opacity: 0.4; cursor: default; }
+.revisit-manual { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.revisit-manual input[type="date"] { width: auto; padding: 3px 6px; font-size: 0.82rem; }
+.revisit-tag { font-size: 0.8rem; color: var(--macro); border: 1px dashed #3d3040; border-radius: 999px; padding: 1px 8px; }
+.revisit-tag.past { color: var(--muted); border-color: var(--line); }
+.note-outcome { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-2); display: grid; gap: 8px; }
+.note-move { font-size: 0.9rem; color: var(--sub); }
+.note-result { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; white-space: pre-wrap; }
+.verdict { font-size: 0.8rem; font-weight: 600; padding: 1px 9px; border-radius: 999px; background: var(--surface); color: var(--sub); border: 1px solid var(--line); }
+.verdict.right { color: var(--div); background: var(--div-soft); border-color: transparent; }
+.verdict.wrong { color: var(--down); background: var(--down-soft); border-color: transparent; }
+.verdict.half { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.outcome-form { display: grid; gap: 8px; }
+.outcome-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 0.9rem; }
+.verdict-pick { display: inline-flex; gap: 6px; }
+.verdict-pick label { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.verdict-pick input { margin: 0; }
+.note-outcome-edit summary { font-size: 0.8rem; color: var(--muted); cursor: pointer; }
+.note-outcome-edit[open] summary { margin-bottom: 8px; }
+.cal-chip.revisit { background: var(--macro-soft); color: var(--macro); }
+@media (max-width: 720px) { .cal-chip.revisit { background: var(--macro); } }

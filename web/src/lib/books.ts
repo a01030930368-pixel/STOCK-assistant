@@ -245,7 +245,11 @@ export function sortBooks(books: Book[], sort: BookSort, info: { stars: (key: st
 // 내가 직접 적는 사건 메모(실적 발표, 공시, 뉴스 같은 것). 날짜로 그 권에 들어가요:
 // 첫 매수일부터, 다 판 권은 같은 종목 다음 권을 사기 전날까지(다음 권이 없으면 끝 없이), 진행 중이면 끝 없이.
 // 그래서 판 뒤 다시 사기 전까지 적은 메모도 사라지지 않고 끝난 권에 남아요. 기록 전부터 갖고 있던 권은 앞쪽도 열어 둬요.
-export type BookNote = { id: number; market: Market; ticker: string; day: string; body: string; edited: string };
+export type BookNote = {
+  id: number; market: Market; ticker: string; day: string; body: string; edited: string;
+  // 다시 볼 날과 그때 생각 → 실제 결과(없으면 빈 배열·null)
+  revisit?: string[]; outcome?: string | null; verdict?: string | null;
+};
 
 // 2026-02-30처럼 없는 날은 Date가 3월로 넘겨서 모양이 달라져요.
 export function validDay(day: string): boolean {
