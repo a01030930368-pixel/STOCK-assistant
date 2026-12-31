@@ -54,9 +54,10 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
     <>
       <div className="board-head">
         <h1>포트폴리오</h1>
-        <PortfolioNav on="year" />
+        <PortfolioNav on="daily" />
       </div>
       <div className="year-nav">
+        <Link href="/daily" className="year-back">← 달력</Link>
         <Link href={`/year?y=${Number(year) - 1}`} aria-label="지난해">‹</Link>
         <b>{year}년 결산</b>
         <Link href={`/year?y=${Number(year) + 1}`} aria-label="다음 해">›</Link>

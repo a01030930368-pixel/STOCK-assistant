@@ -2107,3 +2107,5 @@ details.fc-check summary { color: var(--fg); }
   .year-bars { gap: 2px; }
   .year-bar-val { font-size: 0.62rem; }
 }
+.year-back { font-size: 0.85rem; margin-right: 8px; }
+.year-open { margin: 0; }
