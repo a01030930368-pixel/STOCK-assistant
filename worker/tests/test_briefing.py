@@ -341,3 +341,34 @@ def test_monday_morning_marks_friday_session_as_repeat(monkeypatch):
     bars.append(Bar(date(2026, 10, 26), 102.0))
     job.run(None, datetime(2026, 10, 26, 23, 5, tzinfo=timezone.utc))  # 화
     assert "밤사이 미국장" in sent[-1] and settings["briefing_us_day"] == "2026-10-26"
+
+
+def test_revisit_message_shows_then_now_and_escapes():
+    text = briefing.revisit_message([
+        briefing.Revisit(1, "US", "아이온큐", date(2026, 12, 31), "1/4 이후 <반응> 볼 것", 33.19, 36.5),
+        briefing.Revisit(2, "KR", "삼성전자", date(2026, 12, 20), "x" * 300, 70000.0, None),
+    ])
+    assert "📌 오늘 다시 볼 메모" in text
+    assert "<b>아이온큐</b> · 12/31 메모" in text
+    assert "그때 $33.19 → 지금 $36.50 (🔴 +10.0%)" in text
+    assert "&lt;반응&gt;" in text
+    assert "그때 70,000원" in text and "…" in text
+
+
+def test_revisits_sent_once_after_morning(monkeypatch):
+    marked, sent = set(), []
+    monkeypatch.setattr("app.briefing_job.db.notice_sent", lambda conn, key: key in marked)
+    monkeypatch.setattr("app.briefing_job.db.mark_notice", lambda conn, key: marked.add(key))
+    rows = [(7, date(2027, 1, 4), "US", "아이온큐", date(2026, 12, 31), "1/4 이후 반응", 33.19, 35.0),
+            (7, date(2027, 1, 3), "US", "아이온큐", date(2026, 12, 31), "1/4 이후 반응", 33.19, 35.0)]
+    monkeypatch.setattr("app.briefing_job.db.revisits_due", lambda conn, day: rows)
+    job = BriefingJob(cfg(), None)
+    monkeypatch.setattr(job, "_send", lambda text: sent.append(text) or True)
+    mon_9am = datetime(2027, 1, 4, 0, 0, tzinfo=timezone.utc)  # 한국 9시, 월요일
+    job._revisits(None, mon_9am)
+    assert sent == []  # 아침 브리핑 전에는 기다려요
+    marked.add("morning:2027-01-04")
+    job._revisits(None, mon_9am)
+    job._revisits(None, mon_9am)
+    assert len(sent) == 1 and sent[0].count("아이온큐") == 1
+    assert {"revisit:7:2027-01-04", "revisit:7:2027-01-03"} <= marked

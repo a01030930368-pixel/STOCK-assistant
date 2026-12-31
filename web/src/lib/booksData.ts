@@ -113,24 +113,34 @@ export async function loadEdits(): Promise<Map<string, string>> {
 export async function loadBookNotes(): Promise<BookNote[]> {
   return query<BookNote>(
     `SELECT id, market, ticker, to_char(day, 'YYYY-MM-DD') AS day, body,
-       to_char(updated_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS') AS edited
+       to_char(updated_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS') AS edited,
+       ARRAY(SELECT to_char(d, 'YYYY-MM-DD') FROM unnest(revisit) d ORDER BY d) AS revisit, outcome, verdict
      FROM book_notes ORDER BY day, id`,
-  ).catch(() => []);
+  ).catch(() =>
+    // 새 칸이 생기기 전(워커가 아직 안 돌았을 때)에도 메모는 보여요.
+    query<BookNote>(
+      `SELECT id, market, ticker, to_char(day, 'YYYY-MM-DD') AS day, body,
+         to_char(updated_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS') AS edited
+       FROM book_notes ORDER BY day, id`,
+    ).catch(() => []));
 }
 
 // 메모마다 그날 값: 오늘 메모는 지금 값, 지난 메모는 그날(없으면 그 전 거래일) 종가
-export async function loadNotePrices(notes: BookNote[], today: string): Promise<Map<number, number>> {
+// now는 지금 값(다시 볼 날이 지난 메모에서 '그때 → 지금'으로 써요).
+export async function loadNotePrices(notes: BookNote[], today: string): Promise<Map<number, { price: number | null; now: number | null }>> {
   if (!notes.length) return new Map();
-  const rows = await query<{ id: number; price: string | null }>(
-    `SELECT n.id,
-       CASE WHEN n.day >= $2::date THEN COALESCE((SELECT cur_price FROM holdings h WHERE h.ticker = n.ticker LIMIT 1),
-                                                (SELECT price FROM watch_quotes w WHERE w.ticker = n.ticker),
-                                                (SELECT close FROM price_history p WHERE p.ticker = n.ticker ORDER BY day DESC LIMIT 1))
-            ELSE (SELECT close FROM price_history p WHERE p.ticker = n.ticker AND p.day <= n.day ORDER BY day DESC LIMIT 1) END AS price
-     FROM book_notes n WHERE n.id = ANY($1::int[])`,
+  const rows = await query<{ id: number; price: string | null; now: string | null }>(
+    `WITH n AS (
+       SELECT n.id, n.day, COALESCE((SELECT cur_price FROM holdings h WHERE h.ticker = n.ticker LIMIT 1),
+                                   (SELECT price FROM watch_quotes w WHERE w.ticker = n.ticker),
+                                   (SELECT close FROM price_history p WHERE p.ticker = n.ticker ORDER BY day DESC LIMIT 1)) AS now,
+              (SELECT close FROM price_history p WHERE p.ticker = n.ticker AND p.day <= n.day ORDER BY day DESC LIMIT 1) AS close
+       FROM book_notes n WHERE n.id = ANY($1::int[]))
+     SELECT id, CASE WHEN day >= $2::date THEN now ELSE close END AS price, now FROM n`,
     [notes.map((n) => n.id), today],
   ).catch(() => []);
-  return new Map(rows.filter((r) => r.price !== null).map((r) => [r.id, Number(r.price)]));
+  const num = (v: string | null) => (v === null ? null : Number(v));
+  return new Map(rows.map((r) => [r.id, { price: num(r.price), now: num(r.now) }]));
 }
 
 // 책장 정렬: 한 번 고르면 다시 고를 때까지 그대로(폰·PC 같이)

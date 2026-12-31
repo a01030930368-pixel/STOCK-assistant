@@ -722,6 +722,11 @@ MIGRATIONS = [
          probs JSONB NOT NULL,
          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
          PRIMARY KEY (ticker, day))""",
+    # 일기장 메모의 '다시 볼 날'(그날 아침 텔레그램·일정에 떠요)과 그때 생각 → 실제 결과 한 줄
+    "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS revisit DATE[] NOT NULL DEFAULT '{}'",
+    "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS outcome TEXT",
+    "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS verdict TEXT",
+    "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS outcome_at TIMESTAMPTZ",
 ]
 
 
@@ -1499,6 +1504,25 @@ def notice_sent(conn: psycopg.Connection, key: str) -> bool:
 def mark_notice(conn: psycopg.Connection, key: str) -> None:
     conn.execute("INSERT INTO notices_sent (key) VALUES (%s) ON CONFLICT DO NOTHING", (key,))
     conn.execute("DELETE FROM notices_sent WHERE sent_at < now() - interval '60 days'")
+
+
+def revisits_due(conn: psycopg.Connection, day) -> list[tuple]:
+    """다시 볼 날이 오늘(또는 PC가 꺼져 있던 지난 3일)인 일기장 메모.
+    (note_id, revisit_day, market, name, note_day, body, then, now). then은 메모 날 종가, now는 지금 값."""
+    return conn.execute(
+        """SELECT n.id, d::date, n.market,
+                  COALESCE((SELECT name FROM holdings h WHERE h.ticker = n.ticker LIMIT 1),
+                           (SELECT name FROM watchlist w WHERE w.ticker = n.ticker LIMIT 1), n.ticker),
+                  n.day, n.body,
+                  (SELECT close FROM price_history p WHERE p.ticker = n.ticker AND p.day <= n.day ORDER BY p.day DESC LIMIT 1),
+                  COALESCE((SELECT cur_price FROM holdings h WHERE h.ticker = n.ticker LIMIT 1),
+                           (SELECT price FROM watch_quotes w WHERE w.ticker = n.ticker),
+                           (SELECT close FROM price_history p WHERE p.ticker = n.ticker ORDER BY p.day DESC LIMIT 1))
+           FROM book_notes n, unnest(n.revisit) d
+           WHERE d BETWEEN %s::date - 3 AND %s::date
+           ORDER BY d, n.id""",
+        (day, day),
+    ).fetchall()
 
 
 def events_on(conn: psycopg.Connection, day) -> list[tuple[str, str, str]]:
