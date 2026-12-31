@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellColor, dailyChanges, monthCells, monthSummary, shiftMonth, shortWon, validDay, validMonth } from "./daily";
+import { cellColor, dailyChanges, monthCells, monthSummary, shiftMonth, shortWon, validDay, validMonth, yearSummary } from "./daily";
 
 const rows = [
   { day: "2026-09-30", total: 10_000_000 },
@@ -58,5 +58,21 @@ describe("daily calendar", () => {
     expect(validDay("2026-10-21")).toBe("2026-10-21");
     expect([validDay("abc"), validDay("2026-02-31"), validDay("2026-13-01"), validDay(undefined)]).toEqual([null, null, null, null]);
     expect([validMonth("2026-10"), validMonth("2026-00"), validMonth("2026-1"), validMonth("x")]).toEqual(["2026-10", null, null, null]);
+  });
+});
+
+describe("yearSummary", () => {
+  it("adds month changes, chains month returns and ignores deposits", () => {
+    const rows = [
+      { day: "2026-10-29", total: 1000 }, { day: "2026-10-31", total: 1100 },
+      { day: "2026-11-30", total: 1650 }, { day: "2026-12-31", total: 1485 },
+    ];
+    const flows = new Map([["2026-11-15", 500]]); // 11월에 500 넣음 → 11월 수익 +50
+    const y = yearSummary(rows, dailyChanges(rows, flows), "2026", flows);
+    expect(y.change).toBe(100 + 50 - 165);
+    expect(y.months.find((m) => m.month === "2026-11")!.pct).toBeCloseTo(4.55, 2);
+    expect(y.pct).toBeCloseTo((1.1 * 1.0455 * 0.9 - 1) * 100, 1);
+    expect(y.from).toBe("2026-10-29");
+    expect(y.months[0].change).toBeNull();
   });
 });

@@ -2065,3 +2065,12 @@ details.fc-check summary { color: var(--fg); }
 .note-outcome-edit[open] summary { margin-bottom: 8px; }
 .cal-chip.revisit { background: var(--macro-soft); color: var(--macro); }
 @media (max-width: 720px) { .cal-chip.revisit { background: var(--macro); } }
+
+/* 수익 달력: 그해 전체 수익률 + 달마다 */
+.year-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); font-size: 0.88rem; }
+.year-sum-head { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.year-sum-head .daily-sum { margin: 0; }
+.year-months { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.year-m { font-size: 0.8rem; color: var(--sub); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.year-m.on { border-color: var(--accent); color: var(--fg); }
+.year-m:hover { text-decoration: none; border-color: var(--accent); }
