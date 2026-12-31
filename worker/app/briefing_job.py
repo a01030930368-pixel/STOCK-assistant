@@ -23,6 +23,8 @@ class BriefingJob:
         # 아침 브리핑은 그날 한 번만 만들고, 못 보낸 조각부터 10분 뒤에 다시 보내요(매분 다시 만들지 않게).
         self._morning_parts: tuple[object, list[str], int, object, object] | None = None
         self._morning_retry: datetime | None = None
+        # 오늘 아침에 몇 통이 갈지(브리핑 1/N, 핫이슈 2/N, 다시 볼 메모 N/N). (날짜, 모두, 핫이슈 오나, 메모 몇 개)
+        self._seq: tuple[object, int, bool, int] | None = None
         # 밤사이 핫이슈도 그날 한 번만 만들어요(AI를 매분 부르지 않게). (날짜, 글, 버튼, 미국장 날짜)
         self._hot: tuple[date, str, list[tuple[str, str]], str | None] | None = None
         self._hot_retry: datetime | None = None
@@ -58,6 +60,10 @@ class BriefingJob:
             return
         if briefing.morning_due(now) and not db.notice_sent(conn, f"morning:{day.isoformat()}"):
             return
+        # 핫이슈가 오기로 했으면 그 뒤에(번호 순서대로). 11시가 넘으면 그냥 보내요.
+        if (self._seq_of(day, "hot") and not db.notice_sent(conn, f"hotnews:{day.isoformat()}")
+                and now.astimezone(briefing.KST).time() < briefing.MORNING_UNTIL):
+            return
         items, keys = [], []
         for nid, rday, market, name, nday, body, then, cur in db.revisits_due(conn, day):
             key = f"revisit:{nid}:{rday.isoformat()}"
@@ -68,7 +74,7 @@ class BriefingJob:
                 continue
             items.append(briefing.Revisit(nid, market, name, nday, body,
                                           float(then) if then is not None else None, float(cur) if cur is not None else None))
-        if not items or not self._send(briefing.revisit_message(items)):
+        if not items or not self._send(briefing.revisit_message(items, self._seq_of(day, "memo"))):
             return
         log.info("다시 볼 메모 %d개를 보냈어요", len(items))
         for key in keys:
@@ -203,7 +209,11 @@ class BriefingJob:
             except Exception as e:
                 log.warning("연결고리 만들기 실패: %s", e)
                 link_lines = []
-            text = briefing.morning_message(day, indexes, holdings, items, us, fx, fx_prev, term, repeat, link_lines)
+            hot, memos = self._expect(conn, day, us_day)
+            total = 1 + int(hot) + int(memos > 0)
+            self._seq = (day, total, hot, memos)
+            text = briefing.morning_message(day, indexes, holdings, items, us, fx, fx_prev, term, repeat, link_lines,
+                                            seq=(1, total), revisits=memos)
             self._morning_parts = (day, telegram.split(text), 0, term_at, us_day)
         _, parts, sent, term_at, us_day = self._morning_parts
         while sent < len(parts):
@@ -219,6 +229,24 @@ class BriefingJob:
             db.set_setting(conn, "terms_next", term_at + 1)
         if us_day is not None:
             db.set_setting(conn, US_DAY_KEY, us_day.isoformat())
+
+    def _expect(self, conn: psycopg.Connection, day, us_day) -> tuple[bool, int]:
+        """아침 브리핑 뒤에 핫이슈가 올지, 다시 볼 메모가 몇 개인지. 못 세면 (False, 0)으로 번호 없이."""
+        try:
+            hot = bool(self.ask) and not (us_day and db.get_setting(conn, HOT_US_DAY_KEY) == us_day.isoformat())
+            memos = len({r[0] for r in db.revisits_due(conn, day) if not db.notice_sent(conn, f"revisit:{r[0]}:{r[1].isoformat()}")})
+            return hot, memos
+        except Exception as e:
+            log.warning("아침에 갈 메시지 수 세기 실패: %s", e)
+            return False, 0
+
+    def _seq_of(self, day, kind: str) -> tuple[int, int] | None:
+        if not self._seq or self._seq[0] != day:
+            return None
+        _, total, hot, memos = self._seq
+        if kind == "hot":
+            return (2, total) if hot else None
+        return (total, total) if memos else None
 
     def _hotnews(self, conn: psycopg.Connection, now: datetime) -> None:
         """아침 브리핑을 보낸 뒤 '밤사이 미국 핫이슈 3'을 따로 한 통 보내요. AI 키가 없으면 보내지 않아요.
@@ -265,7 +293,7 @@ class BriefingJob:
                     continue
                 if len(bars) > 1:
                     moves[sym] = hotnews.Move(float(bars[-1].close), float(bars[-2].close))
-            text = hotnews.message(today, picks, moves)
+            text = hotnews.message(today, picks, moves, seq=self._seq_of(day, "hot"))
             self._hot = (day, text, hotnews.buttons(picks), us_day)
         _, text, btns, us_day = self._hot
         if not telegram.deliver(self.cfg.telegram_bot_token, self.cfg.telegram_chat_id, text, self.http, html=True, buttons=btns):

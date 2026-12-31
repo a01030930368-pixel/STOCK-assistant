@@ -48,7 +48,8 @@ def test_message_shape():
     ]
     moves = {"NVDA": Move(106.2, 100.0), "^TNX": Move(4.50, 4.42)}
     text = hotnews.message("반도체는 좋고, 금리는 부담", picks, moves)
-    assert text.startswith("🔥 <b>밤사이 미국 핫이슈 3</b>\n<b>오늘 한 줄: 반도체는 좋고, 금리는 부담</b>")
+    assert text.startswith("━━━━━━━━━━━━━━\n<b>🔥 밤사이 미국 핫이슈 3</b>\n━━━━━━━━━━━━━━\n<b>오늘 한 줄: 반도체는 좋고, 금리는 부담</b>")
+    assert hotnews.message("", picks, moves, seq=(2, 3)).split("\n")[1] == "<b>🔥 밤사이 미국 핫이슈 3</b> · 2/3"
     assert "<b>1. 엔비디아 실적 예상 상회</b>  NVDA +6.2%  ⭐ 내 종목\n데이터센터 매출 +40%" in text
     assert "10년물 4.50% (+0.08)\n\n" in text
     assert text.endswith("테슬라 &lt;유럽&gt; 판매 감소</b>  TSLA\n3달째")

@@ -65,7 +65,7 @@ def test_morning_message_sections():
         [briefing.Holding("삼성전자", "KR", 68400, 1.2, 5.0), briefing.Holding("아이온큐", "US", 31.11, None, -17.66)],
         [],
     )
-    assert text.startswith("☀️ <b>좋은 아침이에요</b> · 10.20 (화)")
+    assert text.startswith(f"{briefing.LINE}\n<b>☀️ 아침 브리핑</b>\n10.20 (화)\n{briefing.LINE}\n▸ 나스닥 🔵 -0.2%\n▸ 오늘: 큰 일정 없음\n")
     assert "<pre>나스닥  🔵  -0.2%\n원/달러 🔵  -0.3%  1,338원</pre>" in text
     # 미국 카드가 없으면 미국 종목도 표에 같이
     assert "💼 <b>내 종목</b>" in text and "아이온큐 ⚪      -  평단 -17.7%" in text
@@ -372,3 +372,14 @@ def test_revisits_sent_once_after_morning(monkeypatch):
     job._revisits(None, mon_9am)
     assert len(sent) == 1 and sent[0].count("아이온큐") == 1
     assert {"revisit:7:2027-01-04", "revisit:7:2027-01-03"} <= marked
+
+
+def test_morning_banner_numbers_and_summary():
+    us = [briefing.UsStock("IONQ", "아이온큐", 10.0, 33.0, 30.0, 27.94, None, None)]
+    text = briefing.morning_message(date(2027, 1, 4), [briefing.Quote("나스닥", 1, 1.2)], [], [Item("earnings", "삼성전자 실적 발표", "")],
+                                    us, 1400.0, 1400.0, seq=(1, 3), revisits=1)
+    head = text.split("\n")[:8]
+    assert head[1] == "<b>☀️ 아침 브리핑</b> · 1/3"
+    assert head[4].startswith("▸ 내 미국 주식 🔴 +") and head[5] == "▸ 나스닥 🔴 +1.2%"
+    assert head[6] == "▸ 오늘: 삼성전자 실적 발표" and head[7].startswith("▸ 📌 다시 볼 메모 1개")
+    assert briefing.revisit_message([briefing.Revisit(1, "US", "아이온큐", date(2026, 12, 31), "x", 1.0, 2.0)], (3, 3)).split("\n")[1] == "<b>📌 오늘 다시 볼 메모</b> · 3/3"

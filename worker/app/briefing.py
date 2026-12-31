@@ -158,9 +158,36 @@ LINE = "━━━━━━━━━━━━━━"
 AI_NOTE = "<i>🤖 AI 한마디는 참고용이에요. 사고팔지는 직접 판단해 주세요.</i>"
 
 
+def banner(title: str, seq: tuple[int, int] | None = None, sub: str | None = None) -> list[str]:
+    """아침에 오는 여러 통을 한눈에 구분하는 머리띠. seq=(몇 번째, 모두 몇 통)."""
+    head = f"<b>{title}</b>" + (f" · {seq[0]}/{seq[1]}" if seq and seq[1] > 1 else "")
+    return [LINE, head] + ([sub] if sub else []) + [LINE]
+
+
+def summary_lines(indexes: list["Quote"], us_total_won: float | None, us_pct: float | None,
+                  items: list["Item"], revisits: int = 0) -> list[str]:
+    """맨 위 3줄 요약: 내 미국 주식(또는 나스닥), 시장, 오늘 일정."""
+    out = []
+    if us_total_won is not None:
+        out.append(f"▸ 내 미국 주식 {dot(us_total_won)} {_signed_won(us_total_won)} ({_pct(us_pct)})")
+    nas = next((q for q in indexes if q.name == "나스닥"), None) or next((q for q in indexes if q.name == "S&P 500"), None)
+    if nas:
+        out.append(f"▸ {nas.name} {dot(nas.change_pct)} {_pct(nas.change_pct)}")
+    if items:
+        names = [html.escape(i.title) for i in sorted(items, key=lambda i: ORDER.get(i.kind, 9))[:2]]
+        more = f" 외 {len(items) - 2}개" if len(items) > 2 else ""
+        out.append("▸ 오늘: " + ", ".join(names) + more)
+    else:
+        out.append("▸ 오늘: 큰 일정 없음")
+    if revisits:
+        out.append(f"▸ 📌 다시 볼 메모 {revisits}개 (아래 따로 와요)")
+    return out
+
+
 def morning_message(day: date, indexes: list[Quote], holdings: list[Holding], items: list[Item],
                     us: list[UsStock] | None = None, fx: float | None = None, fx_prev: float | None = None,
-                    term: str | None = None, repeat: date | None = None, links: list[str] | None = None) -> str:
+                    term: str | None = None, repeat: date | None = None, links: list[str] | None = None,
+                    seq: tuple[int, int] | None = None, revisits: int = 0) -> str:
     """텔레그램 HTML 모양(굵게·고정폭 표)으로 만들어요. 이름·뉴스 같은 글은 모두 이스케이프해요.
     term은 terms.message가 만든(이미 이스케이프한) 오늘의 용어예요.
     repeat은 지난 브리핑에서 이미 보낸 미국장 날짜예요(월요일 아침의 금요일 장 등). 있으면 '밤사이'라고 하지 않아요."""
@@ -170,16 +197,18 @@ def morning_message(day: date, indexes: list[Quote], holdings: list[Holding], it
     if repeat:
         night = f"{WEEK[repeat.weekday()]}요일"
         again = " <i>(토요일에 보낸 것과 같아요)</i>" if day.weekday() == 0 and repeat.weekday() == 4 else " <i>(지난번에 보낸 것과 같아요)</i>"
-    lines = [f"☀️ <b>좋은 아침이에요</b> · {day_label(day)}"]
+    us = us or []
+    total0 = us_total(us, fx, fx_prev) if us else None
+    lines = banner("☀️ 아침 브리핑", seq, day_label(day))
+    lines += summary_lines(indexes, total0.won if total0 else None, total0.pct if total0 else None, items, revisits)
     if indexes:
         rows, col = [], max(width(q.name) for q in indexes) + 1
         for q in indexes:
             tail = f"  {q.last:,.0f}원" if q.name == "원/달러" else ""
             rows.append(f"{e(pad(q.name, col))}{dot(q.change_pct)} {_pct(q.change_pct):>6}{tail}")
         lines += ["", f"🌙 <b>{night} 미국장</b>{again}", "<pre>" + "\n".join(rows) + "</pre>"]
-    us = us or []
     if us:
-        total = us_total(us, fx, fx_prev)
+        total = total0
         if total:
             lines += ["", f"💵 <b>{night} 내 미국 주식</b>{again}", f"<b>{dot(total.won)} {_signed_won(total.won)}</b>  ({_pct(total.pct)})"]
             sub = f"평가액 {_won_short(total.value)}"
@@ -431,9 +460,9 @@ def revisit_due(now: datetime) -> date | None:
     return local.date() if MORNING <= local.time() < time(22, 0) else None
 
 
-def revisit_message(items: list[Revisit]) -> str:
+def revisit_message(items: list[Revisit], seq: tuple[int, int] | None = None) -> str:
     """'그때 이렇게 생각했어요' 메모들을 한 통으로. 길면 앞부분만 보여 줘요."""
-    lines = ["📌 오늘 다시 볼 메모", ""]
+    lines = banner("📌 오늘 다시 볼 메모", seq) + [""]
     for r in items:
         body = " ".join(r.body.split())
         if len(body) > 220:

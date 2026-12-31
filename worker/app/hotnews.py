@@ -11,6 +11,8 @@ from datetime import datetime
 
 import httpx
 
+from .briefing import banner
+
 FINNHUB = "https://finnhub.io/api/v1"
 MAX_CANDIDATES = 40
 
@@ -137,10 +139,12 @@ def move_text(sym: str, mv: Move | None) -> str:
     return f"{e(_label(sym))} {(mv.last / mv.prev - 1) * 100:+.1f}%"
 
 
-def message(today: str, picks: list[Pick], moves: dict[str, Move], repeat: bool = False) -> str:
-    """텔레그램 HTML. 원문 링크는 buttons()로 메시지 아래 버튼에 붙여요."""
+def message(today: str, picks: list[Pick], moves: dict[str, Move], repeat: bool = False,
+            seq: tuple[int, int] | None = None) -> str:
+    """텔레그램 HTML. 원문 링크는 buttons()로 메시지 아래 버튼에 붙여요. seq=(몇 번째, 모두 몇 통)."""
     e = html.escape
-    head = "🔥 <b>지난 미국장 핫이슈 3</b>" if repeat else "🔥 <b>밤사이 미국 핫이슈 3</b>"
+    title = "🔥 지난 미국장 핫이슈 3" if repeat else "🔥 밤사이 미국 핫이슈 3"
+    head = "\n".join(banner(title, seq))
     out = [head + (f"\n<b>오늘 한 줄: {e(today)}</b>" if today else "")]
     for i, p in enumerate(picks, 1):
         lines = [f"<b>{i}. {e(p.title)}</b>" + (f"  {move_text(p.symbol, moves.get(p.symbol))}" if p.symbol else "")
