@@ -7,6 +7,7 @@ import { optionalNumber, validateMacro, type MacroInput } from "@/lib/macro";
 import { rulesFromForm } from "@/lib/screener";
 import { averageBefore, averagePrice, holdingDays, marketOf as tickerMarket, remainingQuantity, returnPct, sameQuantity, validateBuy, type BuyInput, type Fill } from "@/lib/journal";
 import { clampNoteDay, findBook, type Book } from "@/lib/books";
+import { isVerdict, parseRevisit } from "@/lib/revisit";
 import { loadBook, loadBooks } from "@/lib/booksData";
 import { today as seoulToday } from "@/lib/format";
 import { buildCells, type Cell } from "@/lib/brief";
@@ -365,11 +366,28 @@ export async function saveBookNote(form: FormData) {
   const book = findBook(books, key);
   const day = book ? clampNoteDay(rawDay, book, books, seoulToday()) : null;
   if (!day) redirect(bookHref(key));
+  const revisit = parseRevisit(text(form, "revisit"), day!);
   const [row] = id > 0
-    ? await query<{ id: number }>("UPDATE book_notes SET day = $2, body = $3, updated_at = now() WHERE id = $1 RETURNING id", [id, day, body])
-    : await query<{ id: number }>("INSERT INTO book_notes (market, ticker, day, body) VALUES ($1, $2, $3, $4) RETURNING id", [market, ticker, day, body]);
+    ? await query<{ id: number }>("UPDATE book_notes SET day = $2, body = $3, revisit = $4::date[], updated_at = now() WHERE id = $1 RETURNING id", [id, day, body, revisit])
+    : await query<{ id: number }>("INSERT INTO book_notes (market, ticker, day, body, revisit) VALUES ($1, $2, $3, $4, $5::date[]) RETURNING id", [market, ticker, day, body, revisit]);
   revalidatePath("/journal/books");
   redirect(`${bookHref(key)}${row ? `#note-${row.id}` : ""}`);
+}
+
+// 다시 볼 날이 지난 메모에 '그때 생각 → 실제 결과' 한 줄과 맞음·반반·틀림을 적어요(비우면 지워요).
+export async function saveNoteOutcome(form: FormData) {
+  const key = text(form, "bookKey");
+  const id = num(form, "noteId");
+  const outcome = text(form, "outcome").slice(0, NOTE_MAX);
+  const verdict = text(form, "verdict");
+  if (id > 0) {
+    await query(
+      "UPDATE book_notes SET outcome = $2, verdict = $3, outcome_at = CASE WHEN $2::text IS NULL AND $3::text IS NULL THEN NULL ELSE now() END, updated_at = now() WHERE id = $1",
+      [id, outcome || null, isVerdict(verdict) ? verdict : null],
+    );
+  }
+  revalidatePath("/journal/books");
+  redirect(`${bookHref(key)}#note-${id}`);
 }
 
 export async function deleteBookNote(form: FormData) {

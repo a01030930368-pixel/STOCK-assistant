@@ -3,6 +3,7 @@
 - 저녁 일정 알림: 매일 저녁 8시(한국 시간)에 다음 날 일정(금리 결정·경제지표·만기·휴장·내 종목 실적)을 보냅니다.
 - 아침 브리핑: 평일과 토요일 아침 8시에 밤사이 미국장(토요일엔 금요일 미국장), 내 미국 종목(원화 손익·뉴스·AI 한마디), 국내 종목, 오늘 일정을 한 번에 보냅니다.
 - 실적 전날 알림: 저녁 8시에, 내일 실적을 발표하는 보유 종목마다 따로 한 통씩 보냅니다.
+- 메모 다시 보기: 일기장 메모에 고른 '다시 볼 날' 아침에, 그 메모와 그때·지금 가격을 보냅니다.
 - 주간 성적표: 일요일 저녁 8시에 이번 주 내 돈 변화, 보유 종목 등락, 매매, 강평 안 쓴 일기장, 다음 주 일정을 보냅니다.
 """
 import html
@@ -409,4 +410,41 @@ def weekly_message(w: Week) -> str:
     else:
         lines.append("🗓️ 다음 주 일정 · 큰 일정은 없어요")
     lines += ["", "한 주 수고 많으셨어요 🙌"]
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class Revisit:
+    """다시 볼 날이 된 일기장 메모 한 장. then은 메모 날 종가, now는 지금 값(없으면 None)."""
+    note_id: int
+    market: str
+    name: str
+    day: date
+    body: str
+    then: float | None
+    now: float | None
+
+
+def revisit_due(now: datetime) -> date | None:
+    """아침 8시~밤 10시면 오늘 날짜를. 일요일에도 보내요(아침 브리핑이 없는 날)."""
+    local = now.astimezone(KST)
+    return local.date() if MORNING <= local.time() < time(22, 0) else None
+
+
+def revisit_message(items: list[Revisit]) -> str:
+    """'그때 이렇게 생각했어요' 메모들을 한 통으로. 길면 앞부분만 보여 줘요."""
+    lines = ["📌 오늘 다시 볼 메모", ""]
+    for r in items:
+        body = " ".join(r.body.split())
+        if len(body) > 220:
+            body = body[:220].rstrip() + "…"
+        lines.append(f"<b>{html.escape(r.name)}</b> · {r.day.month}/{r.day.day} 메모")
+        if r.then is not None and r.now is not None and r.then > 0:
+            move = (r.now / r.then - 1) * 100
+            lines.append(f"그때 {_price(r.market, r.then)} → 지금 {_price(r.market, r.now)} ({dot(move)} {_pct(move)})")
+        elif r.then is not None:
+            lines.append(f"그때 {_price(r.market, r.then)}")
+        lines.append(f"“{html.escape(body)}”")
+        lines.append("")
+    lines += ["생각이 맞았는지 한 줄 남겨 두세요 ✍️", "👉 LODESTAR → 매매일지 → 일기장"]
     return "\n".join(lines)

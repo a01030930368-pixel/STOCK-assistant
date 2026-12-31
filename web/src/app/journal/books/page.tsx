@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { deleteBookNote, saveBookNote, saveReview } from "@/app/actions";
+import { deleteBookNote, saveBookNote, saveNoteOutcome, saveReview } from "@/app/actions";
+import NoteBody from "@/app/_components/NoteBody";
+import { shortRevisit, VERDICTS } from "@/lib/revisit";
 import { BOOK_SORTS, findBook, isBookSort, noteAt, noteRange, notesOf, onShelf, shortDay, sortBooks, timeline, type Book, type BookNote, type Page, type Shelf } from "@/lib/books";
 import { buyPlans, loadBookNotes, loadBooks, loadNotePrices, loadBookSort, loadEdits, loadReviews, saveBookSort, type Review } from "@/lib/booksData";
 import { signClass, today, usd, won } from "@/lib/format";
@@ -18,7 +20,7 @@ const pct = (v: number | null) => (v === null ? "-" : `${v > 0 ? "+" : ""}${v.to
 const qty = (v: number) => won(v, 4);
 const stars = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
 
-export default async function BooksPage({ searchParams }: { searchParams: Promise<{ b?: string; s?: string; edit?: string; o?: string; note?: string }> }) {
+export default async function BooksPage({ searchParams }: { searchParams: Promise<{ b?: string; s?: string; edit?: string; o?: string; note?: string; see?: string }> }) {
   const params = await searchParams;
   const shelf = SHELVES.find((x) => x.key === params.s)?.key ?? "all";
   const [books, reviews, edits, saved, notes] = await Promise.all([loadBooks(), loadReviews(), loadEdits(), loadBookSort(), loadBookNotes()]);
@@ -32,7 +34,9 @@ export default async function BooksPage({ searchParams }: { searchParams: Promis
     return [...times, ...notesOf(b, notes, books).map((n) => n.edited), r ?? ""].reduce((a, x) => (x > a ? x : a), "") || null;
   };
   const shown = sortBooks(books.filter((b) => onShelf(b, shelf, (k) => reviews.has(k))), sort, { stars: (k) => reviews.get(k)?.stars ?? null, edited });
-  const open = findBook(books, params.b);
+  // 일정·텔레그램의 '메모 다시 보기'는 메모 번호만 알아서, 그 메모가 들어 있는 권을 찾아 열어요.
+  const seen = params.see ? notes.find((n) => String(n.id) === params.see) : undefined;
+  const open = findBook(books, params.b) ?? (seen ? books.filter((x) => notesOf(x, [seen], books).length > 0).pop() : undefined);
   const href = (q: { b?: string; s?: Shelf; o?: string }) => {
     const sp = new URLSearchParams();
     if (q.b) sp.set("b", q.b);
@@ -123,7 +127,7 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
           if (it.kind === "note") {
             return it.note.id === editNote
               ? <NoteForm key={`n${it.note.id}`} b={b} books={books} day={day} note={it.note} />
-              : <NoteItem key={`n${it.note.id}`} b={b} day={day} note={it.note} at={noteAt(b, it.note.day, prices.get(it.note.id) ?? null)} />;
+              : <NoteItem key={`n${it.note.id}`} b={b} day={day} note={it.note} at={noteAt(b, it.note.day, prices.get(it.note.id)?.price ?? null)} now={prices.get(it.note.id)?.now ?? null} />;
           }
           const p = it.page;
           return (
@@ -153,7 +157,12 @@ async function BookView({ b, review, editing, back, day, notes, books, editNote 
 }
 
 // 타임라인 사이에 끼는 내 메모 한 장. 고치기를 누르면 그 자리에서 고쳐요.
-function NoteItem({ b, day, note, at }: { b: Book; day: string; note: BookNote; at: { price: number; pct: number | null } | null }) {
+// 다시 볼 날이 지나면 '그때 → 지금' 가격과 결과 한 줄 적는 칸이 붙어요.
+function NoteItem({ b, day, note, at, now }: { b: Book; day: string; note: BookNote; at: { price: number; pct: number | null } | null; now: number | null }) {
+  const revisit = note.revisit ?? [];
+  const due = revisit.some((d) => d <= day);
+  const verdict = VERDICTS.find((v) => v.key === note.verdict);
+  const move = at && now !== null && note.day < day ? (now / at.price - 1) * 100 : null;
   return (
     <div id={`note-${note.id}`} className="tl-item tl-note">
       <span className="tl-dot note" />
@@ -165,10 +174,48 @@ function NoteItem({ b, day, note, at }: { b: Book; day: string; note: BookNote; 
             <em>{note.day === day ? "지금" : "그날"}</em>{money(b, at.price)}{at.pct !== null && <> · 수익률 <b className={signClass(at.pct)}>{at.pct >= 0 ? "+" : ""}{at.pct.toFixed(1)}%</b></>}
           </span>
         )}
+        {revisit.map((d) => (
+          <span key={d} className={d <= day ? "revisit-tag past" : "revisit-tag"} title={d}>📅 {shortRevisit(d, day)}{d <= day ? "" : " 다시 보기"}</span>
+        ))}
         <Link className="tl-note-edit" href={`/journal/books?${new URLSearchParams({ b: b.key, note: String(note.id) })}#note-${note.id}`}>고치기</Link>
       </span>
       <span className="tl-memo tl-note-body">{note.body}</span>
+      {due && (
+        <div className="note-outcome">
+          {at && now !== null && move !== null && (
+            <div className="note-move">그때 {money(b, at.price)} → 지금 {money(b, now)} <b className={signClass(move)}>({move >= 0 ? "+" : ""}{move.toFixed(1)}%)</b></div>
+          )}
+          {note.outcome || verdict ? (
+            <>
+              <div className="note-result">
+                {verdict && <span className={`verdict ${verdict.key}`}>{verdict.label}</span>}
+                {note.outcome && <span>{note.outcome}</span>}
+              </div>
+              <details className="note-outcome-edit"><summary>결과 고치기</summary><OutcomeForm b={b} note={note} /></details>
+            </>
+          ) : <OutcomeForm b={b} note={note} />}
+        </div>
+      )}
     </div>
+  );
+}
+
+function OutcomeForm({ b, note }: { b: Book; note: BookNote }) {
+  return (
+    <form action={saveNoteOutcome} className="outcome-form">
+      <input type="hidden" name="bookKey" value={b.key} />
+      <input type="hidden" name="noteId" value={note.id} />
+      <div className="outcome-top">
+        <b>그때 생각 → 실제 결과</b>
+        <span className="verdict-pick">
+          {VERDICTS.map((v) => (
+            <label key={v.key} className={`verdict ${v.key}`}><input type="radio" name="verdict" value={v.key} defaultChecked={note.verdict === v.key} />{v.label}</label>
+          ))}
+        </span>
+      </div>
+      <textarea name="outcome" rows={2} maxLength={2000} defaultValue={note.outcome ?? ""} placeholder="예: 1/4 뒤에도 안 빠지고 버텼다. CES 뒤 +12%" />
+      <div className="tl-note-foot"><button type="submit">결과 저장</button></div>
+    </form>
   );
 }
 
@@ -188,8 +235,8 @@ function NoteForm({ b, books, day, note }: { b: Book; books: Book[]; day: string
           <b>{note ? "메모 고치기" : "메모 남기기"}</b>
           <input type="date" name="day" required defaultValue={note?.day ?? last} min={min ?? undefined} max={max && max < day ? max : day} aria-label="날짜" />
         </div>
-        <textarea name="body" required rows={note ? 4 : 2} maxLength={2000} defaultValue={note?.body ?? ""}
-          placeholder="중요한 일이 있었으면 적어 두세요. 예: 실적 발표에서 HBM 매출이 두 배, 다음 날 +8%" />
+        <NoteBody body={note?.body ?? ""} revisit={note?.revisit ?? []} day={note?.day ?? last} rows={note ? 4 : 2}
+          placeholder="중요한 일이 있었으면 적어 두세요. 예: 실적 발표에서 HBM 매출이 두 배, 다음 날 +8%. 1/4처럼 날짜를 적으면 다시 볼 날로 넣을 수 있어요." />
         <div className="tl-note-foot">
           <button type="submit">{note ? "저장" : "타임라인에 넣기"}</button>
           {note && <Link href={`/journal/books?${new URLSearchParams({ b: b.key })}#note-${note.id}`}>취소</Link>}

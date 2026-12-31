@@ -27,7 +27,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
      WHERE s.status <> '탈락' AND (e->>'day') ~ '^\\d{4}-\\d{2}-\\d{2}$' AND (e->>'day') >= $1 AND (e->>'day') < $2`,
     [first, next],
   ).catch(() => []);
-  events.push(...studied);
+  // 일기장 메모에 고른 '다시 볼 날'도 그날 칸에 떠요.
+  const revisits = await query<CalendarEvent>(
+    `SELECT to_char(d, 'YYYY-MM-DD') AS day, 'revisit' AS kind, n.market, n.ticker,
+       '📌 ' || COALESCE((SELECT name FROM holdings h WHERE h.ticker = n.ticker LIMIT 1), (SELECT name FROM watchlist w WHERE w.ticker = n.ticker LIMIT 1), n.ticker) || ' 메모 다시 보기' AS title,
+       to_char(n.day, 'MM-DD') || ' 메모 · ' || left(regexp_replace(n.body, '\s+', ' ', 'g'), 80) AS detail, n.id AS note
+     FROM book_notes n, unnest(n.revisit) d WHERE d >= $1 AND d < $2`,
+    [first, next],
+  ).catch(() => []);
+  events.push(...studied, ...revisits);
   events.sort((a, b) => a.day.localeCompare(b.day));
   // 보유 종목의 최근 1년 배당. 같은 금액을 앞으로 1년 동안 받는다고 보고 예상 배당금을 셉니다.
   const payers = await query<Payer>(
