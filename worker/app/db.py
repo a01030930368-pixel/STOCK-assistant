@@ -2326,3 +2326,37 @@ def study_peers_unresearched(conn: psycopg.Connection) -> list[tuple[str, str, s
            JOIN study_notes s ON s.ticker = p.ticker
            WHERE NOT EXISTS (SELECT 1 FROM stock_financials f WHERE f.ticker = p.peer_ticker) ORDER BY 1"""
     ).fetchall()
+
+
+def memo_stocks(conn: psycopg.Connection) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
+    """텔레그램 /메모로 고를 수 있는 종목. (보유 종목, 일기장에 있는 전체 종목) 각각 (market, ticker, name).
+    보유는 평가금액 큰 순서. 전체는 보유 + 체결·일지에 나온 종목(ISA 체결 제외)."""
+    held = conn.execute(
+        "SELECT market, ticker, name FROM holdings WHERE quantity > 0 ORDER BY eval_amount DESC NULLS LAST").fetchall()
+    rest = conn.execute(
+        """SELECT DISTINCT ON (ticker) market, ticker, name FROM (
+             SELECT market, ticker, COALESCE(NULLIF(name, ''), ticker) AS name, 0 AS o FROM trade_fills WHERE NOT hidden
+             UNION ALL SELECT p.market, p.ticker, p.name, 1 FROM positions p) x
+           ORDER BY ticker, o""").fetchall()
+    seen = {t for _, t, _ in held}
+    return list(held), list(held) + [r for r in rest if r[1] not in seen]
+
+
+def memo_price(conn: psycopg.Connection, ticker: str) -> tuple[float | None, float | None]:
+    """(지금 값, 보유 중이면 수익률%)."""
+    row = conn.execute(
+        """SELECT COALESCE((SELECT cur_price FROM holdings WHERE ticker = %(t)s AND quantity > 0),
+                          (SELECT price FROM watch_quotes WHERE ticker = %(t)s),
+                          (SELECT close FROM price_history WHERE ticker = %(t)s ORDER BY day DESC LIMIT 1)),
+                  (SELECT pnl_pct FROM holdings WHERE ticker = %(t)s AND quantity > 0)""",
+        {"t": ticker},
+    ).fetchone()
+    return (float(row[0]) if row and row[0] is not None else None, float(row[1]) if row and row[1] is not None else None)
+
+
+def add_book_note(conn: psycopg.Connection, market: str, ticker: str, day, body: str, revisit: list) -> int:
+    row = conn.execute(
+        "INSERT INTO book_notes (market, ticker, day, body, revisit) VALUES (%s, %s, %s, %s, %s::date[]) RETURNING id",
+        (market, ticker, day, body[:2000], revisit),
+    ).fetchone()
+    return row[0]

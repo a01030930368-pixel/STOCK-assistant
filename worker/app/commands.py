@@ -14,6 +14,7 @@ ALIASES = {
     "알림": "alerts", "alerts": "alerts",
     "일정": "calendar", "calendar": "calendar",
     "관심": "watch", "관심종목": "watch", "watch": "watch",
+    "메모": "memo", "memo": "memo",
     "도움": "help", "help": "help", "start": "help",
 }
 MENU = [
@@ -22,6 +23,7 @@ MENU = [
     ("alerts", "알림: 켜져 있는 가격 알림"),
     ("calendar", "일정: 앞으로 7일 일정"),
     ("watch", "관심: 관심종목 현재가"),
+    ("memo", "메모: 종목 일기장에 메모 남기기"),
     ("help", "도움: 명령 목록"),
 ]
 
