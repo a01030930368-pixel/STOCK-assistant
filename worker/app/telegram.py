@@ -9,7 +9,7 @@ _shared = httpx.Client(timeout=10)
 
 
 def send(bot_token: str, chat_id: str, text: str, http: httpx.Client | None = None, html: bool = False,
-         buttons: list[tuple[str, str]] | None = None) -> None:
+         buttons: list[tuple[str, str]] | None = None, keyboard: list[list[dict]] | None = None) -> None:
     client = http or _shared
     body = {"chat_id": chat_id, "text": text}
     if html:
@@ -18,6 +18,9 @@ def send(bot_token: str, chat_id: str, text: str, http: httpx.Client | None = No
         # 메시지 아래 한 줄에 링크 버튼(누르면 주소가 열려요)
         body["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u} for t, u in buttons]]}
         body["disable_web_page_preview"] = True
+    if keyboard:
+        # 누르면 봇에게 알려 주는 버튼(callback_data). 줄마다 여러 개
+        body["reply_markup"] = {"inline_keyboard": keyboard}
     res = client.post(f"https://api.telegram.org/bot{bot_token}/sendMessage", json=body)
     res.raise_for_status()
 

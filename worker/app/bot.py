@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import psycopg
 
-from . import ai, ask, commands, db, telegram
+from . import ai, ask, commands, db, memo, telegram
 from .config import Config
 
 log = logging.getLogger("worker")
@@ -43,7 +43,67 @@ def handle(conn: psycopg.Connection, update: dict, chat_id: str, today) -> str |
     command = commands.parse(text)
     if command is None:
         return commands.help_text() if text.startswith("/") else None
+    if command == "memo":
+        return None  # 버튼이 붙을 수 있어서 Bot에서 따로 답해요(memo_reply)
     return answer(conn, command, today)
+
+
+def _stocks(conn: psycopg.Connection) -> tuple[list[memo.Stock], list[memo.Stock]]:
+    held, every = db.memo_stocks(conn)
+    return [memo.Stock(*r) for r in held], [memo.Stock(*r) for r in every]
+
+
+def _save(conn: psycopg.Connection, s: memo.Stock, body: str, today) -> str:
+    revisit = memo.find_dates(body, today)
+    db.add_book_note(conn, s.market, s.ticker, today, body, revisit)
+    price, pnl = db.memo_price(conn, s.ticker)
+    return memo.saved_text(s, price, pnl, revisit)
+
+
+def memo_reply(conn: psycopg.Connection, text: str, today) -> tuple[str, list[list[dict]] | None]:
+    """/메모 [종목] 내용 → (답, 버튼). 종목이 없으면 내용을 잠깐 맡아 두고 보유 종목 버튼을 띄워요."""
+    body = memo.body_of(text)
+    if not body:
+        return memo.HELP, None
+    held, every = _stocks(conn)
+    stock, rest = memo.match_stock(body, every)
+    if stock and rest:
+        return _save(conn, stock, rest, today), None
+    if stock:
+        return memo.HELP, None
+    db.set_setting(conn, memo.PENDING_KEY, {"body": body, "day": today.isoformat()})
+    if not held:
+        return memo.ASK + "\n종목 이름을 보내 주세요.", [[{"text": "취소", "callback_data": memo.CANCEL}]]
+    return memo.ASK + "\n(목록에 없으면 종목 이름을 보내 주세요)", memo.buttons(held)
+
+
+def _pending(conn: psycopg.Connection, today) -> str | None:
+    p = db.get_setting(conn, memo.PENDING_KEY)
+    return p.get("body") if isinstance(p, dict) and p.get("day") == today.isoformat() else None
+
+
+def memo_pick(conn: psycopg.Connection, data: str, today) -> str:
+    """버튼을 눌렀을 때. 맡아 둔 메모를 그 종목에 넣어요."""
+    body = _pending(conn, today)
+    db.set_setting(conn, memo.PENDING_KEY, None)
+    if data == memo.CANCEL:
+        return "메모를 취소했어요."
+    if not body:
+        return "맡아 둔 메모가 없어요. 다시 /메모 로 보내 주세요."
+    stock = memo.picked(data, _stocks(conn)[1])
+    return _save(conn, stock, body, today) if stock else memo.NOT_FOUND
+
+
+def memo_named(conn: psycopg.Connection, text: str, today) -> str | None:
+    """버튼 대신 종목 이름을 글로 보냈을 때. 맡아 둔 메모가 없거나 종목 이름이 아니면 None(보통 질문으로 넘겨요)."""
+    body = _pending(conn, today)
+    if not body:
+        return None
+    stock, rest = memo.match_stock(text, _stocks(conn)[1])
+    if not stock or rest:
+        return None
+    db.set_setting(conn, memo.PENDING_KEY, None)
+    return _save(conn, stock, body, today)
 
 
 def question(update: dict, chat_id: str) -> str | None:
@@ -94,13 +154,15 @@ class Bot:
         offset = db.get_setting(conn, "telegram_offset")
         while True:
             res = self.http.get(f"{self.base}/getUpdates", params={
-                "timeout": WAIT, "allowed_updates": '["message"]', **({"offset": offset} if offset else {}),
+                "timeout": WAIT, "allowed_updates": '["message", "callback_query"]', **({"offset": offset} if offset else {}),
             })
             res.raise_for_status()
             for update in res.json().get("result", []):
                 offset = update["update_id"] + 1
                 db.set_setting(conn, "telegram_offset", offset)
                 today = datetime.now(KST).date()
+                if self._memo(conn, update, today):
+                    continue
                 try:
                     reply = handle(conn, update, self.cfg.telegram_chat_id, today)
                 except Exception as e:
@@ -110,6 +172,49 @@ class Bot:
                     telegram.send(self.cfg.telegram_bot_token, self.cfg.telegram_chat_id, reply, self.http)
                 elif (q := question(update, self.cfg.telegram_chat_id)) is not None:
                     self._answer(conn, q)
+
+    def _memo(self, conn: psycopg.Connection, update: dict, today) -> bool:
+        """/메모와 그 버튼·종목 이름 답을 처리했으면 True."""
+        token, chat = self.cfg.telegram_bot_token, str(self.cfg.telegram_chat_id)
+        cb = update.get("callback_query")
+        if cb:
+            if str(((cb.get("message") or {}).get("chat") or {}).get("id")) != chat:
+                return True
+            try:
+                self.http.post(f"{self.base}/answerCallbackQuery", json={"callback_query_id": cb.get("id")})
+                msg = cb.get("message") or {}
+                # 누른 버튼은 지워서 두 번 못 누르게 해요.
+                self.http.post(f"{self.base}/editMessageReplyMarkup", json={"chat_id": chat, "message_id": msg.get("message_id"), "reply_markup": {"inline_keyboard": []}})
+            except Exception as e:
+                log.warning("텔레그램 버튼 답하기 실패: %s", e)
+            if str(cb.get("data") or "").startswith("memo:"):
+                try:
+                    text = memo_pick(conn, str(cb.get("data")), today)
+                except Exception as e:
+                    log.warning("텔레그램 메모 저장 실패: %s", e)
+                    text = "⚠️ 메모를 저장하지 못했어요. 잠시 뒤 다시 보내 주세요."
+                telegram.deliver(token, chat, text, self.http, html=True)
+            return True
+        msg = update.get("message") or {}
+        if str((msg.get("chat") or {}).get("id")) != chat:
+            return False
+        text = (msg.get("text") or "").strip()
+        try:
+            if commands.parse(text) == "memo":
+                reply, keyboard = memo_reply(conn, text, today)
+            elif text and not text.startswith("/") and (named := memo_named(conn, text, today)):
+                reply, keyboard = named, None
+            else:
+                return False
+        except Exception as e:
+            log.warning("텔레그램 메모 처리 실패: %s", e)
+            reply, keyboard = "⚠️ 메모를 저장하지 못했어요. 잠시 뒤 다시 보내 주세요.", None
+        try:
+            telegram.send(token, chat, reply, self.http, html=True, keyboard=keyboard)
+        except Exception as e:
+            log.warning("텔레그램 메모 답 보내기 실패: %s", e)
+            telegram.deliver(token, chat, telegram.plain(reply), self.http)
+        return True
 
     def _answer(self, conn: psycopg.Connection, q: str) -> None:
         token, chat = self.cfg.telegram_bot_token, self.cfg.telegram_chat_id
