@@ -162,7 +162,7 @@ function NoteItem({ b, day, note, at }: { b: Book; day: string; note: BookNote; 
         <span className="gold">메모</span>
         {at && (
           <span className="tl-note-at" title={note.day === day ? "지금 값" : "그날 종가"}>
-            {money(b, at.price)}{at.pct !== null && <> · 수익률 <b className={signClass(at.pct)}>{at.pct >= 0 ? "+" : ""}{at.pct.toFixed(1)}%</b></>}
+            <em>{note.day === day ? "지금" : "그날"}</em>{money(b, at.price)}{at.pct !== null && <> · 수익률 <b className={signClass(at.pct)}>{at.pct >= 0 ? "+" : ""}{at.pct.toFixed(1)}%</b></>}
           </span>
         )}
         <Link className="tl-note-edit" href={`/journal/books?${new URLSearchParams({ b: b.key, note: String(note.id) })}#note-${note.id}`}>고치기</Link>
