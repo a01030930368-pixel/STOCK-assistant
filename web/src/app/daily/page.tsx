@@ -173,6 +173,7 @@ export default async function DailyPage({ searchParams }: { searchParams: Promis
                 {yr.from && <span className="muted">{Number(yr.from.slice(5, 7))}월 {Number(yr.from.slice(8))}일 기록부터</span>}
                 {yearRealized !== 0 && <span className="muted">판 것 손익 <b className={cls(yearRealized)}>{shortWon(yearRealized)}원</b></span>}
               </span>
+              <Link href={`/year?y=${year}`} className="chip-btn gold year-open">📊 {year}년 결산 보기</Link>
               <span className="year-months">
                 {yr.months.filter((m) => m.pct !== null).map((m) => (
                   <Link key={m.month} href={`/daily?m=${m.month}`} className={`year-m${m.month === month ? " on" : ""}`}>

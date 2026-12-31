@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const VIEWS = [
-  ["home", "/", "보유 종목"], ["weights", "/weights", "비중"], ["daily", "/daily", "달력"], ["crisis", "/crisis", "위기 리허설"], ["losses", "/losses", "손실 원인"], ["year", "/year", "한 해 결산"],
+  ["home", "/", "보유 종목"], ["weights", "/weights", "비중"], ["daily", "/daily", "달력"], ["crisis", "/crisis", "위기 리허설"], ["losses", "/losses", "손실 원인"],
 ] as const;
 export type PortfolioView = (typeof VIEWS)[number][0];
 
