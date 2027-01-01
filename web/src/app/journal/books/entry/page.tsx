@@ -5,6 +5,7 @@ import { formNumber } from "@/lib/fills";
 import { loadBooks } from "@/lib/booksData";
 import { findBook } from "@/lib/books";
 import { prevAvg, waterPages, waterStats } from "@/lib/losses";
+import { boughtBefore, sourceFor } from "@/lib/ideaSourceData";
 import WaterCheck from "@/app/_components/WaterCheck";
 import Principles from "../../Principles";
 import BuyForm from "../../buy/BuyForm";
@@ -91,6 +92,8 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
     );
   }
 
+  const source = side === "buy" ? await sourceFor(ticker) : null;
+  const bought = side === "buy" ? await boughtBefore(day, entry?.id) : undefined;
   return (
     <>
       {back && <p><Link href={back}>← {name} 일기장으로</Link></p>}
@@ -106,7 +109,8 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
         <BuyForm
           ticker={ticker} name={name} market={market} today={day}
           quantity={page ? formNumber(page.quantity, "US") : ""} price={page ? formNumber(page.price, market) : ""}
-          fillKey={entry ? "" : page?.fillKey ?? ""} bookKey={book?.key} entryId={entry?.id} initial={entry?.values}
+          fillKey={entry ? "" : page?.fillKey ?? ""} bookKey={book?.key} entryId={entry?.id}
+          initial={{ ...entry?.values, ...(source ? { ideaSource: source } : {}) }} bought={bought}
         />
       ) : (
         <SellForm

@@ -7,6 +7,7 @@ import { query } from "@/lib/db";
 import { loadBooks } from "@/lib/booksData";
 import { prevAvg, waterPages, waterStats } from "@/lib/losses";
 import WaterCheck from "@/app/_components/WaterCheck";
+import { boughtBefore } from "@/lib/ideaSourceData";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
        UNION ALL SELECT ticker, name, 'KR', 4 FROM screener_stocks
      ) s ORDER BY ticker, rank LIMIT 3000`,
   ).catch(() => [] as Known[]);
+  const bought = await boughtBefore(fill?.day ?? today());
   return (
     <>
       <h1>매수 기록</h1>
@@ -49,6 +51,7 @@ export default async function BuyPage({ searchParams }: { searchParams: Promise<
         price={fill ? formNumber(fill.price, fill.market) : ""}
         fillKey={fill?.key ?? ""}
         known={known}
+        bought={bought}
       />
     </>
   );

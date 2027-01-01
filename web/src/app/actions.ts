@@ -1,5 +1,6 @@
 "use server";
 
+import { isSource } from "@/lib/ideaSource";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { pool, query } from "@/lib/db";
@@ -104,7 +105,7 @@ export async function createBuy(_prev: FormState, form: FormData): Promise<FormS
   const errors = validateBuy(input);
   if (errors.length) return { errors, values: echo(form) };
   const entryId = num(form, "entryId");
-  if (entryId > 0) return updateBuy(entryId, input, text(form, "bookKey"));
+  if (entryId > 0) return updateBuy(entryId, input, text(form, "bookKey"), form);
 
   const bookKey = text(form, "bookKey");
   const book = bookKey ? await loadBook(bookKey) : undefined;
@@ -113,13 +114,13 @@ export async function createBuy(_prev: FormState, form: FormData): Promise<FormS
   let positionId: number;
   if (book) {
     positionId = await bookPosition(book);
-    await query(
+    await query<{ id: number }>(
       `INSERT INTO buy_entries (position_id, trade_date, quantity, price, reason, scenario, risk_1, risk_2, risk_3,
          weight_pct, stop_price, target_price, target_basis, macro_snapshot_id, fill_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
       [positionId, input.tradeDate, input.quantity, input.price, input.reason, input.scenario, ...input.risks,
         input.weightPct, input.stopPrice, input.targetPrice, input.targetBasis, snapshotId, text(form, "fillKey") || null],
-    );
+    ).then((r) => saveIdeaSource(book.ticker, form, r[0]?.id));
     // 끝난 권의 옛 매수는 알림을 만들지 않고, 진행 중인 권의 가장 최근 매수만 알림을 바꿉니다.
     const last = book.pages.filter((p) => p.side === "buy").at(-1);
     if (!book.end && (!last || input.tradeDate >= last.day)) await replaceAlerts(positionId, book.ticker, book.name, input.stopPrice, input.targetPrice);
@@ -142,10 +143,10 @@ export async function createBuy(_prev: FormState, form: FormData): Promise<FormS
           [input.ticker, input.name, input.market],
         )
       ).rows[0].id;
-    await client.query(
+    const made = await client.query<{ id: number }>(
       `INSERT INTO buy_entries (position_id, trade_date, quantity, price, reason, scenario, risk_1, risk_2, risk_3,
          weight_pct, stop_price, target_price, target_basis, macro_snapshot_id, fill_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
       [positionId, input.tradeDate, input.quantity, input.price, input.reason, input.scenario, ...input.risks,
         input.weightPct, input.stopPrice, input.targetPrice, input.targetBasis, snapshotId, text(form, "fillKey") || null],
     );
@@ -157,6 +158,7 @@ export async function createBuy(_prev: FormState, form: FormData): Promise<FormS
       [positionId, input.ticker, input.name, input.stopPrice, input.targetPrice],
     );
     await client.query("COMMIT");
+    await saveIdeaSource(input.ticker, form, made.rows[0]?.id);
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
@@ -167,8 +169,19 @@ export async function createBuy(_prev: FormState, form: FormData): Promise<FormS
   redirect(`/journal/${positionId}`);
 }
 
+// 처음 사는 종목이면 폼에 '어디서 알게 됐나' 칩이 있어요. 고를 때만 저장하고, 다시 고르면 바꿔요.
+async function saveIdeaSource(ticker: string, form: FormData, entryId?: number) {
+  const source = text(form, "ideaSource");
+  if (!ticker || !isSource(source)) return;
+  await query(
+    `INSERT INTO idea_sources (ticker, source, buy_entry_id) VALUES ($1, $2, $3)
+     ON CONFLICT (ticker) DO UPDATE SET source = EXCLUDED.source, buy_entry_id = COALESCE(EXCLUDED.buy_entry_id, idea_sources.buy_entry_id)`,
+    [ticker, source, entryId ?? null],
+  ).catch(() => undefined);
+}
+
 // 예전에 쓴 매수 일지 고치기. 종목은 그대로 두고 날짜·수량·가격과 체크리스트만 바꿉니다.
-async function updateBuy(id: number, input: BuyInput, bookKey: string): Promise<FormState> {
+async function updateBuy(id: number, input: BuyInput, bookKey: string, form: FormData): Promise<FormState> {
   const [row] = await query<{ position_id: number }>(
     `UPDATE buy_entries SET trade_date = $2, quantity = $3, price = $4, reason = $5, scenario = $6, risk_1 = $7, risk_2 = $8, risk_3 = $9,
        weight_pct = $10, stop_price = $11, target_price = $12, target_basis = $13,
@@ -180,6 +193,7 @@ async function updateBuy(id: number, input: BuyInput, bookKey: string): Promise<
       input.weightPct, input.stopPrice, input.targetPrice, input.targetBasis],
   );
   if (!row) return { errors: ["고칠 매수 일지를 찾지 못했어요."] };
+  await saveIdeaSource(input.ticker, form, id);
   const [pos] = await query<{ book_key: string | null }>("SELECT book_key FROM positions WHERE id = $1", [row.position_id]);
   if (pos && !pos.book_key) await recomputePosition(row.position_id);
   const [latest] = await query<{ id: number; ticker: string; name: string; status: string }>(
