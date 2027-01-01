@@ -8,6 +8,8 @@ import WatchTabs from "../WatchTabs";
 import StudyDice from "./StudyDice";
 import StudyGroups, { StudyCompare, type Group, type GroupItem } from "./StudyGroups";
 import StudyList, { type ListItem } from "./StudyList";
+import RunUpStrip from "./RunUpStrip";
+import { runUp, type RunUp } from "@/lib/runUp";
 import StudyNote, { type NoteData } from "./StudyNote";
 import ThesisBoard, { type ThesisData } from "./ThesisBoard";
 import DeepView from "./DeepView";
@@ -86,9 +88,11 @@ export default async function StudyPage({ searchParams }: { searchParams: Promis
   let thesisData: ThesisData | null = null;
   let deep: { input: BriefInput; note: string } | null = null;
   let openCount = 0;
+  let run: RunUp | null = null;
   if (picked) {
     const t = picked.ticker;
     const input = await loadBriefInput(t, picked.market);
+    run = runUp(input.candles, input.price);
     const peers = await safe<{ peer_ticker: string; peer_name: string }>("SELECT peer_ticker, peer_name FROM stock_peers WHERE ticker = $1 ORDER BY peer_name", [t]);
     const fin = await safe<FinRow>(
       "SELECT ticker, period, revenue, operating_income, liabilities, equity FROM stock_financials WHERE ticker = ANY($1)", [[t, ...peers.map((p) => p.peer_ticker)]],
@@ -165,6 +169,7 @@ export default async function StudyPage({ searchParams }: { searchParams: Promis
           ) : note ? (
             <>
               <Link href="/watch/study" className="study-back">‹ 노트 목록</Link>
+              {run && <RunUpStrip r={run} market={note.market} />}
               <nav className="tabs2" aria-label="노트 보기">
                 {([["note", "노트"], ["thesis", "가설"], ["deep", "깊이 보기"]] as const).map(([k, label]) => (
                   <Link key={k} href={`/watch/study?t=${encodeURIComponent(note!.ticker)}${k === "note" ? "" : `&tab=${k}`}`} aria-current={tab === k ? "page" : undefined}>

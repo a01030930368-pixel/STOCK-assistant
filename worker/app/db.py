@@ -727,6 +727,12 @@ MIGRATIONS = [
     "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS outcome TEXT",
     "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS verdict TEXT",
     "ALTER TABLE book_notes ADD COLUMN IF NOT EXISTS outcome_at TIMESTAMPTZ",
+    # 그 종목을 처음 살 때 적는 '어디서 알게 됐나'(출처별 성적표에 써요)
+    """CREATE TABLE IF NOT EXISTS idea_sources (
+         ticker TEXT PRIMARY KEY,
+         source TEXT NOT NULL,
+         buy_entry_id BIGINT,
+         created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
 ]
 
 

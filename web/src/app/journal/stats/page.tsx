@@ -1,4 +1,7 @@
 import Link from "next/link";
+import SourceBoard from "@/app/_components/SourceBoard";
+import { bySource } from "@/lib/ideaSource";
+import { loadSources } from "@/lib/ideaSourceData";
 import { query } from "@/lib/db";
 import { today, won } from "@/lib/format";
 import { byRules, monthly, since, summarize, type Sale, type Summary } from "@/lib/stats";
@@ -200,6 +203,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
   const months = monthly(all, day, range.months === null ? 12 : Math.max(6, range.months));
   const fees = await feeTotals(range.months);
   const reviewed = await reviewData(range.months, day);
+  const [books, sources] = await Promise.all([loadBooks().catch(() => []), loadSources()]);
 
   return (
     <>
@@ -278,6 +282,7 @@ export default async function StatsPage({ searchParams }: { searchParams: Promis
         </>
       )}
       <Reviews s={reviewed.s} items={reviewed.items} label={range.label} />
+      <SourceBoard rows={bySource(books, sources)} note="전체 기간 · 일기장 권 기준" />
     </>
   );
 }

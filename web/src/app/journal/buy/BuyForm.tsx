@@ -3,21 +3,25 @@
 import { useActionState, useRef, useState } from "react";
 import { createBuy, type FormState } from "@/app/actions";
 import { guessMarket } from "@/lib/journal";
+import { SOURCES } from "@/lib/ideaSource";
 
 type Props = {
   ticker: string; name: string; market: string; today: string; quantity?: string; price?: string; fillKey?: string;
   bookKey?: string; entryId?: number; initial?: Record<string, string>; // 일기장에서 열었거나 예전 일지를 고칠 때
   known?: Known[]; // 가진 적 있거나 지켜본 종목. 티커를 치면 이름·시장을 채워요
+  bought?: string[]; // 이 날짜보다 먼저 산 적 있는 종목. 여기 없으면 처음 사는 종목이라 출처를 물어요
 };
 export type Known = { ticker: string; name: string; market: "KR" | "US" };
 
 
-export default function BuyForm({ ticker, name, market, today, quantity = "", price = "", fillKey = "", bookKey = "", entryId, initial = {}, known = [] }: Props) {
+export default function BuyForm({ ticker, name, market, today, quantity = "", price = "", fillKey = "", bookKey = "", entryId, initial = {}, known = [], bought }: Props) {
   const nameRef = useRef<HTMLInputElement>(null);
   const marketRef = useRef<HTMLSelectElement>(null);
   const [marketNote, setMarketNote] = useState("");
+  const [typed, setTyped] = useState(ticker.trim().toUpperCase());
   const onTicker = (raw: string) => {
     const t = raw.trim().toUpperCase();
+    setTyped(t);
     const hit = known.find((k) => k.ticker === t);
     const m = hit?.market ?? guessMarket(t);
     if (hit && nameRef.current && !nameRef.current.value.trim()) nameRef.current.value = hit.name;
@@ -30,6 +34,7 @@ export default function BuyForm({ ticker, name, market, today, quantity = "", pr
   const [state, action, pending] = useActionState<FormState, FormData>(createBuy, { errors: [] });
   const v = (key: string, fallback = "") => state.values?.[key] ?? initial[key] ?? fallback;
   const fixed = Boolean(bookKey || entryId); // 일기장·고치기에서는 종목을 바꾸지 않아요
+  const askSource = bought !== undefined && typed.length >= 2 && !bought.includes(typed);
 
   return (
     <form action={action} className="stack">
@@ -76,6 +81,19 @@ export default function BuyForm({ ticker, name, market, today, quantity = "", pr
 
       <fieldset className="checklist">
         <legend>매수 전 체크리스트</legend>
+        {askSource && (
+          <div className="source-pick">
+            <span>0. 어디서 알게 됐나요? <em className="muted">처음 사는 종목이라 한 번만 물어요</em></span>
+            <div className="chip-radios">
+              {SOURCES.map((x) => (
+                <label key={x.key} className="chip-radio">
+                  <input type="radio" name="ideaSource" value={x.key} defaultChecked={v("ideaSource") === x.key} required />
+                  <span>{x.icon} {x.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
         <label>1. 왜 사는가? (한 문장)<input name="reason" defaultValue={v("reason")} required /></label>
         <label>2. 이 종목의 가장 큰 리스크 3가지는?
           <input name="risk1" defaultValue={v("risk1")} placeholder="리스크 1" required />

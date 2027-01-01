@@ -1,4 +1,7 @@
 import Link from "next/link";
+import SourceBoard from "@/app/_components/SourceBoard";
+import { bySource } from "@/lib/ideaSource";
+import { loadSources } from "@/lib/ideaSourceData";
 import { query } from "@/lib/db";
 import { today } from "@/lib/format";
 import { manwon } from "@/lib/crisis";
@@ -32,6 +35,7 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
 
   const [{ books, sales, fx }, reviews, notes] = await Promise.all([loadLossData(), loadReviews(), loadBookNotes()]);
   const r = yearReview(year, books, sales, reviews, notes);
+  const sources = await loadSources();
 
   // 시장 대비: 코스피·나스닥을 지금 내 국내·미국 비중으로 섞어서, 기록이 있는 기간만
   const from = yr.from ?? `${year}-01-01`;
@@ -114,6 +118,7 @@ export default async function YearPage({ searchParams }: { searchParams: Promise
               ))}</ol> : <p className="muted">산 종목이 없어요</p>}
               {r.longest && <p className="muted year-note">가장 오래 들고 있다 판 종목: <Link href={bookHref(r.longest.bookKey)}>{r.longest.name}</Link> {r.longest.days}일</p>}
             </section>
+            <SourceBoard rows={bySource(books, sources, Number(year))} note={`${year}년에 판 것·들고 있는 것`} />
             <section className="panel">
               <div className="panel-title">⚠️ 자주 한 실수 <Link href="/losses" className="muted">손실 원인 →</Link></div>
               {r.habits.length ? <ol className="year-list">{r.habits.map((h) => (
